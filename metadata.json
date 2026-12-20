@@ -1,0 +1,6 @@
+{
+  "name": "Explora & Viaja",
+  "description": "Buscador de tours y viajes con anclaje de búsqueda en tiempo real, formateo de enlaces de Google, fotografía editorial y generador de páginas HTML autónomas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

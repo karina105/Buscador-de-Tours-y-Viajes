@@ -1,0 +1,756 @@
+export interface DestinationPhotoItem {
+  id: string;
+  imageUrl: string;
+  originalUrl: string;
+  sourcePageUrl: string;
+  label: string;
+  caption: string;
+  author?: string;
+}
+
+const USER_AGENT = 'ExploraYViaja/1.0 (https://explora-viaja.local; editorial travel app)';
+
+const ALLOWED_IMAGE_HOSTS = new Set([
+  'upload.wikimedia.org',
+  'thumb.wikimedia.org',
+]);
+
+const REJECT_TITLE_PATTERNS = [
+  /\bmap\b/i,
+  /\bmapa\b/i,
+  /\bcarte\b/i,
+  /\bkarte\b/i,
+  /\bflag\b/i,
+  /\bbandera\b/i,
+  /\bbandeira\b/i,
+  /\bdrapeau\b/i,
+  /\bflagge\b/i,
+  /\bcoat of arms\b/i,
+  /\bescudo\b/i,
+  /\bbras[aã]o\b/i,
+  /\blogo\b/i,
+  /\bicon\b/i,
+  /\bdiagram\b/i,
+  /\bchart\b/i,
+  /\bgraph\b/i,
+  /\bstamp\b/i,
+  /\bsello\b/i,
+  /\bcoin\b/i,
+  /\bmoneda\b/i,
+  /\blocator\b/i,
+  /\blocation\b/i,
+  /\bblank\b/i,
+  /\bblueprint\b/i,
+  /\bplan\b/i,
+  /\bplano\b/i,
+  /\bposter\b/i,
+  /\bcartel\b/i,
+  /\bmenu\b/i,
+  /\bportrait\b/i,
+  /\bretrato\b/i,
+  /\bgrave\b/i,
+  /\btomb\b/i,
+  /\bemblem\b/i,
+  /\bemblema\b/i,
+  /\bseal\b/i,
+  /\bplaque\b/i,
+  /\bplaca\b/i,
+  /\bsign\b/i,
+  /\bletrero\b/i,
+  /\bticket\b/i,
+  /\bboleto\b/i,
+  /\bnewspaper\b/i,
+  /\bperiodico\b/i,
+  /\bmanuscript\b/i,
+  /\bcollage\b/i,
+  /\bmontage\b/i,
+  /\bpainting\b/i,
+  /\bpintura\b/i,
+  /\bengraving\b/i,
+  /\bdrawing\b/i,
+  /\bdibujo\b/i,
+  /\bsketch\b/i,
+  /\bscreenshot\b/i,
+  /\bdocument\b/i,
+  /\b18\d\d\b/,
+  /\b19[0-4]\d\b/,
+  /\bwiki\w*logo/i,
+  /\bcommons\b/i,
+  /\bstreet sign\b/i,
+  /\btraffic\b/i,
+  /\bbus stop\b/i,
+  /\bairport\b/i,
+  /\bparking\b/i,
+  /\btoilet\b/i,
+  /\bhotel room\b/i,
+  /\bfood truck\b/i,
+  /\bflag of\b/i,
+  /\bsutra\b/i,
+  /\bscroll\b/i,
+  /\billustrated\b/i,
+  /\billustration\b/i,
+  /\bwoodblock\b/i,
+  /\bartifact\b/i,
+  /\bcalligraphy\b/i,
+  /\bfolio\b/i,
+  /\bpottery\b/i,
+  /\bvase\b/i,
+  /\btextile\b/i,
+  /\bmuseum object\b/i,
+  /\bmet dp\b/i,
+  /\bmet dt\b/i,
+  /\bcrest\b/i,
+  /\bcatalog\b/i,
+  /\bplate \d/i,
+  /\bfigure \d/i,
+  /\bherbarium\b/i,
+  /\bspecimen\b/i,
+  /\bwatercolor\b/i,
+  /\blithograph\b/i,
+  /\bfresco\b/i,
+  /\bmosaic\b/i,
+  /\bstatuette\b/i,
+  /\bceramic\b/i,
+  /\bceramica\b/i,
+  /\blacquered\b/i,
+  /\bparchment\b/i,
+  /\bguarda corpo\b/i,
+  /\btrash\b/i,
+  /\bconstruction\b/i,
+  /\bcemetery\b/i,
+  /\bcementerio\b/i,
+  /\bministro\b/i,
+  /\bminister\b/i,
+  /\bpresidente\b/i,
+  /\bpresident\b/i,
+  /\binauguraci[oó]n\b/i,
+  /\bconferencia\b/i,
+  /\bconference\b/i,
+  /\bpress release\b/i,
+  /\bficafe\b/i,
+  /\bceremony\b/i,
+  /\bceremonia\b/i,
+  /\bcourthouse\b/i,
+  /\bincendio\b/i,
+  /\bwildfire\b/i,
+  /\bforest fire\b/i,
+  /\bflood\b/i,
+  /\binundaci[oó]n\b/i,
+  /\bearthquake\b/i,
+  /\bterremoto\b/i,
+  /\buss\s/i,
+  /\bnavy\b/i,
+  /\bwarship\b/i,
+  /\bmilitary\b/i,
+  /\banchors\b/i,
+  /\bstern dock\b/i,
+  /\bflea market\b/i,
+  /\btrajan'?s market\b/i,
+  /\bmercado de pulgas\b/i,
+];
+
+interface SectorSearchProfile {
+  id: string;
+  detectRegex: RegExp;
+  commonsQueries: string[];
+  mustMatchRegex: RegExp;
+  antiMatchRegex?: RegExp;
+}
+
+const SECTOR_PROFILES: SectorSearchProfile[] = [
+  {
+    id: 'playa',
+    detectRegex: /\b(playa|costa|mar|isla|bahia|oceano|caribe|snorkel|buceo|beach|coast|coastal|ocean|island|bay|cove|praia|plage|cote|spiaggia|mare|strand|kuste|litoral|cala)\b/i,
+    commonsQueries: ['beach', 'playa', 'coast'],
+    mustMatchRegex: /\b(beach|beaches|playa|playas|praia|plage|spiaggia|strand|coast|coastal|costa|litoral|shore|shoreline|seaside|bay|bahia|baia|cove|cala|ocean|oceano|sea|mar|island|isla|ilha|surf|sand|arena|copacabana|ipanema|lagoon|turquoise|reef|arrecife|cliff|acantilado)\b/i,
+    antiMatchRegex: /\b(catedral|cathedral|church|iglesia|museum|museo|plaza de armas|castle|castillo|vineyard|vinedo|winery|bodega|restaurant|restaurante|market|mercado|turtle|tortuga|train|tren|station|estacion)\b/i,
+  },
+  {
+    id: 'montana',
+    detectRegex: /\b(montana|montaña|andes|alpes|cordillera|volcan|glaciar|trekking|senderismo|cumbre|nevado|sierra|valle|mountain|mountains|alpine|peak|summit|montanha|montagne|montagna|berge|gebirge)\b/i,
+    commonsQueries: ['mountain', 'mountains', 'montana'],
+    mustMatchRegex: /\b(mountain|mountains|montana|montanas|montanha|montagne|montagna|berge|gebirge|peak|peaks|pico|summit|cumbre|andes|alps|alpes|alpine|cordillera|sierra|ridge|valley|valle|volcan|volcano|volcán|glacier|glaciar|snow|nieve|cerro|nevado|hiking|trekking|trek|sacsayhuaman|machu picchu|rainbow mountain|colores|mirador|huayna|fitz roy|torres del paine|sugarloaf|pao de acucar)\b/i,
+    antiMatchRegex: /\b(beach|playa|praia|plage|spiaggia|strand|surf|coral|reef|museum|museo|restaurant|restaurante|food|comida|market|mercado|hotel)\b/i,
+  },
+  {
+    id: 'cultura',
+    detectRegex: /\b(cultura|historia|historico|ciudad|urbano|arquitectura|museo|patrimonio|colonial|arqueologia|arte|pueblo|culture|history|heritage|museum|architecture|historic|histoire|storia|kultur|geschichte)\b/i,
+    commonsQueries: ['cathedral', 'historic', 'architecture'],
+    mustMatchRegex: /\b(cathedral|catedral|church|iglesia|basilica|temple|templo|shrine|pagoda|castle|castillo|palace|palacio|plaza|square|historic|historical|old town|colonial|architecture|arquitectura|ruins|ruinas|archaeological|arqueologic|monument|monumento|museum|museo|bridge|puente|notre dame|colosseum|louvre|acropolis|forum|fort|fortaleza|centro historico|calle|street)\b/i,
+    antiMatchRegex: /\b(beach|playa|surf|turtle|tortuga|shark|tiburon|coral|recipe|receta|salad|ensalada)\b/i,
+  },
+  {
+    id: 'gastronomia',
+    detectRegex: /\b(gastronomia|vino|vinedo|bodega|culinario|cocina|comida|cafe|cata|mercado|enoturismo|sabores|gastronomy|food|wine|vineyard|winery|cuisine|gastronomie|vin|wein|vinho)\b/i,
+    commonsQueries: ['vineyard', 'market', 'cuisine'],
+    mustMatchRegex: /\b(vineyard|vineyards|vinedo|vinedos|winery|bodega|wine|vino|vinho|wein|market|mercado|food|comida|cuisine|cocina|culinary|dish|plato|restaurant|restaurante|cafe|coffee|harvest|cosecha|grape|uva|olive|olivo|cheese|queso|bread|pan|street food|taco|mole|ceviche|pasta|tapas|pastry)\b/i,
+    antiMatchRegex: /\b(cemetery|airport|subway|highway|battle|war)\b/i,
+  },
+  {
+    id: 'aventura',
+    detectRegex: /\b(aventura|desierto|canon|dunas|safari|escalada|4x4|rafting|deporte|extremo|altiplano|salar|ruta|exploracion|adventure|desert|canyon|dunes|deserto|aventure|avventura|abenteuer|wuste)\b/i,
+    commonsQueries: ['canyon', 'desert', 'hiking'],
+    mustMatchRegex: /\b(desert|desierto|deserto|wuste|canyon|canon|dunes|dunas|rafting|kayak|climbing|escalada|hiking|trekking|trail|sendero|expedition|altiplano|salar|rock formation|sandstone|atacama|gorge|desfiladero|rapids|rapidos|ridge|cliff|acantilado|zip|paragliding|safari)\b/i,
+    antiMatchRegex: /\b(cathedral|catedral|church|iglesia|museum|museo|indoor|restaurant|restaurante)\b/i,
+  },
+  {
+    id: 'naturaleza',
+    detectRegex: /\b(naturaleza|selva|bosque|jungla|fauna|flora|parque|ecoturismo|rio|cascada|catarata|reserva|aves|manglar|amazonas|nuboso|nature|forest|jungle|national park|waterfall|river|natureza|foret|natura|foresta|natur|wald)\b/i,
+    commonsQueries: ['national park', 'forest', 'waterfall'],
+    mustMatchRegex: /\b(nature|naturaleza|natureza|forest|bosque|floresta|foret|wald|jungle|selva|rainforest|cloud forest|national park|parque nacional|waterfall|waterfalls|cascada|catarata|river|rio|lake|lago|laguna|wetland|mangrove|manglar|reserve|reserva|wildlife|fauna|flora|canopy|moss|valley|valle|meadow|lagoon|laguna|fjords?|glacier|glaciar)\b/i,
+    antiMatchRegex: /\b(cathedral|catedral|church|iglesia|skyscraper|rascacielos|subway|metro|traffic|mall|shopping)\b/i,
+  },
+];
+
+// Map common Spanish country names to English for better Wikimedia Commons recall
+const COUNTRY_ALIASES: Record<string, string> = {
+  peru: 'Peru',
+  chile: 'Chile',
+  mexico: 'Mexico',
+  italia: 'Italy',
+  francia: 'France',
+  espana: 'Spain',
+  brasil: 'Brazil',
+  argentina: 'Argentina',
+  japon: 'Japan',
+  grecia: 'Greece',
+  portugal: 'Portugal',
+  colombia: 'Colombia',
+  ecuador: 'Ecuador',
+  bolivia: 'Bolivia',
+  uruguay: 'Uruguay',
+  'costa rica': 'Costa Rica',
+  panama: 'Panama',
+  cuba: 'Cuba',
+  'republica dominicana': 'Dominican Republic',
+  islandia: 'Iceland',
+  noruega: 'Norway',
+  suiza: 'Switzerland',
+  alemania: 'Germany',
+  reino: 'United Kingdom',
+  inglaterra: 'England',
+  escocia: 'Scotland',
+  tailandia: 'Thailand',
+  indonesia: 'Indonesia',
+  vietnam: 'Vietnam',
+  australia: 'Australia',
+  'nueva zelanda': 'New Zealand',
+  marruecos: 'Morocco',
+  egipto: 'Egypt',
+  turquia: 'Turkey',
+  croacia: 'Croatia',
+  estados: 'United States',
+  canada: 'Canada',
+};
+
+const PLACE_ALIASES: Record<string, string> = {
+  toscana: 'Tuscany',
+  florencia: 'Florence',
+  venecia: 'Venice',
+  napoles: 'Naples',
+  roma: 'Rome',
+  milan: 'Milan',
+  londres: 'London',
+  estambul: 'Istanbul',
+  atenas: 'Athens',
+  praga: 'Prague',
+  viena: 'Vienna',
+  lisboa: 'Lisbon',
+  kioto: 'Kyoto',
+  tokio: 'Tokyo',
+  seul: 'Seoul',
+  pekin: 'Beijing',
+  'el cairo': 'Cairo',
+  'nueva york': 'New York',
+  munich: 'Munich',
+  berlin: 'Berlin',
+  paris: 'Paris',
+};
+
+export function isAllowedWikimediaUrl(rawUrl: string): URL | null {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'https:') return null;
+    if (!ALLOWED_IMAGE_HOSTS.has(parsed.hostname)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function stripTrackingParams(rawUrl: string): string {
+  const parsed = isAllowedWikimediaUrl(rawUrl);
+  if (!parsed) return rawUrl;
+  parsed.search = '';
+  return parsed.toString();
+}
+
+function cleanFileTitle(rawTitle: string): string {
+  return rawTitle
+    .replace(/^File:/i, '')
+    .replace(/\.(jpg|jpeg|webp|png)$/i, '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\s*\(\d+\)\s*$/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeToken(input: string): string {
+  return input
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function extractPlaceParts(region: string): { mainPlace: string; country: string | null } {
+  const parts = region
+    .split(/[,/|–—-]/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+  const rawMain = parts[0] || region.trim();
+  const normMain = normalizeToken(rawMain);
+  const mainPlace = PLACE_ALIASES[normMain] ?? rawMain;
+  const rawCountry = parts.length > 1 ? parts[parts.length - 1] : null;
+  if (!rawCountry) return { mainPlace, country: null };
+
+  const normCountry = normalizeToken(rawCountry);
+  for (const [esKey, enVal] of Object.entries(COUNTRY_ALIASES)) {
+    if (normCountry === esKey || normCountry.startsWith(`${esKey} `)) {
+      return { mainPlace, country: enVal };
+    }
+  }
+  return { mainPlace, country: rawCountry };
+}
+
+function detectSectorProfile(sector: string): SectorSearchProfile | null {
+  const norm = normalizeToken(sector);
+  for (const profile of SECTOR_PROFILES) {
+    if (profile.detectRegex.test(norm)) {
+      return profile;
+    }
+  }
+  return null;
+}
+
+function cleanHtml(input: string | undefined): string {
+  if (!input) return '';
+  return input
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+interface RawWikiCandidate {
+  pageid: number;
+  title: string;
+  url: string;
+  sourcePageUrl: string;
+  width: number;
+  height: number;
+  mime: string;
+  description: string;
+  author: string;
+  score: number;
+  matchesSector: boolean;
+  fromCountryFallback: boolean;
+}
+
+function isValidTravelPhoto(
+  title: string,
+  mime: string,
+  width: number,
+  height: number,
+  description: string
+): boolean {
+  if (mime !== 'image/jpeg' && mime !== 'image/webp') return false;
+  if (width < 800 || height < 450) return false;
+  const ratio = width / Math.max(height, 1);
+  if (ratio < 1.25 || ratio > 2.65) return false;
+
+  const textToCheck = `${title} ${description.slice(0, 220)}`;
+  for (const rx of REJECT_TITLE_PATTERNS) {
+    if (rx.test(textToCheck)) return false;
+  }
+  return true;
+}
+
+async function fetchJsonWithTimeout(url: string, timeoutMs = 7000): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      signal: controller.signal,
+      headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function searchWikimediaCommons(
+  searchQuery: string,
+  limit = 22,
+  fromCountryFallback = false
+): Promise<Array<Omit<RawWikiCandidate, 'score' | 'matchesSector'>>> {
+  const params = new URLSearchParams({
+    action: 'query',
+    format: 'json',
+    generator: 'search',
+    gsrnamespace: '6',
+    gsrlimit: String(limit),
+    gsrsearch: `${searchQuery} filetype:bitmap`,
+    prop: 'imageinfo',
+    iiprop: 'url|size|mime|extmetadata',
+    iiurlwidth: '1280',
+  });
+
+  const data = (await fetchJsonWithTimeout(
+    `https://commons.wikimedia.org/w/api.php?${params.toString()}`
+  )) as {
+    query?: {
+      pages?: Record<
+        string,
+        {
+          pageid?: number;
+          title?: string;
+          imageinfo?: Array<{
+            url?: string;
+            thumburl?: string;
+            width?: number;
+            height?: number;
+            mime?: string;
+            descriptionurl?: string;
+            extmetadata?: {
+              ImageDescription?: { value?: string };
+              Artist?: { value?: string };
+            };
+          }>;
+        }
+      >;
+    };
+  } | null;
+
+  const pages = data?.query?.pages;
+  if (!pages) return [];
+
+  const results: Array<Omit<RawWikiCandidate, 'score' | 'matchesSector'>> = [];
+  for (const page of Object.values(pages)) {
+    const info = page.imageinfo?.[0];
+    if (!info) continue;
+    const rawUrl = info.thumburl || info.url;
+    if (!rawUrl) continue;
+    const cleanUrl = stripTrackingParams(rawUrl);
+    if (!isAllowedWikimediaUrl(cleanUrl)) continue;
+
+    const title = page.title || '';
+    const description = cleanHtml(info.extmetadata?.ImageDescription?.value);
+    const width = Number(info.width || 0);
+    const height = Number(info.height || 0);
+    const mime = String(info.mime || '');
+
+    if (!isValidTravelPhoto(title, mime, width, height, description)) continue;
+
+    results.push({
+      pageid: page.pageid || 0,
+      title,
+      url: cleanUrl,
+      sourcePageUrl:
+        info.descriptionurl || `https://commons.wikimedia.org/wiki/${encodeURIComponent(title)}`,
+      width,
+      height,
+      mime,
+      description,
+      author: cleanHtml(info.extmetadata?.Artist?.value).slice(0, 80),
+      fromCountryFallback,
+    });
+  }
+
+  return results;
+}
+
+function scoreCandidate(
+  candidate: Omit<RawWikiCandidate, 'score' | 'matchesSector'>,
+  placeTokens: string[],
+  countryTokens: string[],
+  customSectorTokens: string[],
+  profile: SectorSearchProfile | null
+): { score: number; matchesSector: boolean } {
+  const titleNorm = normalizeToken(candidate.title);
+  const descNorm = normalizeToken(candidate.description);
+  const combined = `${titleNorm} ${descNorm}`;
+
+  let score = 0;
+  let matchesSector = false;
+
+  // Strong priority for exact sector match
+  if (profile) {
+    const inTitle = profile.mustMatchRegex.test(titleNorm);
+    const inDesc = profile.mustMatchRegex.test(descNorm);
+    if (inTitle) {
+      score += 50;
+      matchesSector = true;
+    } else if (inDesc) {
+      score += 32;
+      matchesSector = true;
+    }
+
+    if (profile.antiMatchRegex && profile.antiMatchRegex.test(titleNorm)) {
+      score -= 40;
+      matchesSector = false;
+    }
+  } else if (customSectorTokens.length > 0) {
+    for (const tok of customSectorTokens) {
+      if (tok.length >= 3 && titleNorm.includes(tok)) {
+        score += 38;
+        matchesSector = true;
+      } else if (tok.length >= 3 && descNorm.includes(tok)) {
+        score += 20;
+        matchesSector = true;
+      }
+    }
+  }
+
+  // Prefer exact city/region over country-level fallback
+  if (!candidate.fromCountryFallback) {
+    score += 18;
+  }
+
+  // Relevance to destination place name
+  for (const token of placeTokens) {
+    if (token.length >= 3 && titleNorm.includes(token)) score += 10;
+    else if (token.length >= 3 && descNorm.includes(token)) score += 4;
+  }
+
+  // Strongly prefer matching country (prevents e.g. "Paris, Kentucky" for "París, Francia")
+  if (countryTokens.length > 0) {
+    const matchesCountry = countryTokens.some((tok) => tok.length >= 3 && combined.includes(tok));
+    if (matchesCountry) {
+      score += 24;
+    } else if (/\b(kentucky|texas|tennessee|illinois|indiana|ohio|arkansas|georgia|virginia|maine|ontario|usa|united states)\b/.test(combined)) {
+      score -= 60;
+    }
+  }
+
+  // Crisp landscape proportions
+  const ratio = candidate.width / Math.max(candidate.height, 1);
+  if (ratio >= 1.4 && ratio <= 2.0) score += 14;
+  else if (ratio >= 1.28 && ratio <= 2.35) score += 8;
+
+  // Prefer higher resolution originals
+  if (candidate.width >= 2000) score += 8;
+  else if (candidate.width >= 1200) score += 5;
+
+  // Small boost for scenic cues
+  if (/\b(panorama|panoramic|sunset|sunrise|aerial|vista|view|paisaje|landscape)\b/.test(combined)) {
+    score += 6;
+  }
+
+  return { score, matchesSector };
+}
+
+export async function fetchRealDestinationPhotos(
+  region: string,
+  sector: string,
+  _language: string
+): Promise<DestinationPhotoItem[]> {
+  const cleanRegion = region.trim();
+  const cleanSector = sector.trim();
+  const { mainPlace, country } = extractPlaceParts(cleanRegion);
+  const asciiMainPlace = normalizeToken(mainPlace).trim();
+  const asciiSector = normalizeToken(cleanSector).trim();
+
+  const profile = detectSectorProfile(cleanSector);
+  const placeTokens = normalizeToken(mainPlace)
+    .split(/[^a-z0-9]+/)
+    .filter((tok) => tok.length >= 3);
+  const countryTokens = country
+    ? Array.from(
+        new Set([
+          ...normalizeToken(country).split(/[^a-z0-9]+/).filter((t) => t.length >= 3),
+          ...normalizeToken(cleanRegion)
+            .split(/[^a-z0-9]+/)
+            .filter((t) => t.length >= 3 && !placeTokens.includes(t)),
+        ])
+      )
+    : [];
+  const customSectorTokens = asciiSector
+    .split(/[^a-z0-9]+/)
+    .filter((tok) => tok.length >= 3 && !['and', 'del', 'las', 'los', 'the'].includes(tok));
+
+  // Build strict place + sector queries FIRST (include English country name when available to prevent namesake hits)
+  const sectorTerms = profile ? profile.commonsQueries : customSectorTokens.slice(0, 2);
+  const disambiguatedPlace =
+    country && normalizeToken(country) !== asciiMainPlace
+      ? `${asciiMainPlace} ${normalizeToken(country)}`
+      : asciiMainPlace;
+  const primaryQueries = [
+    ...sectorTerms.map((term) => `${disambiguatedPlace} ${term}`),
+    ...sectorTerms.slice(0, 1).map((term) => `${asciiMainPlace} ${term}`),
+  ];
+
+  const primaryResultsArrays = await Promise.all(
+    primaryQueries.map((q) => searchWikimediaCommons(q, 24, false))
+  );
+
+  const allCandidates: Array<Omit<RawWikiCandidate, 'score' | 'matchesSector'>> = [];
+  for (const arr of primaryResultsArrays) {
+    allCandidates.push(...arr);
+  }
+
+  // Deduplicate & score first batch
+  const allGeoTokens = Array.from(new Set([...placeTokens, ...countryTokens]));
+  const evaluate = (items: Array<Omit<RawWikiCandidate, 'score' | 'matchesSector'>>) => {
+    const seen = new Set<string>();
+    const out: RawWikiCandidate[] = [];
+    for (const item of items) {
+      const key = normalizeToken(cleanFileTitle(item.title));
+      if (!key || seen.has(key) || seen.has(item.url)) continue;
+      seen.add(key);
+      seen.add(item.url);
+
+      // Strict geographic check: photo must reference the searched place or country
+      if (allGeoTokens.length > 0) {
+        const text = normalizeToken(`${item.title} ${item.description}`);
+        const geoMatch = allGeoTokens.some((tok) => tok.length >= 3 && text.includes(tok));
+        if (!geoMatch) continue;
+      }
+
+      const { score, matchesSector } = scoreCandidate(
+        item,
+        placeTokens,
+        countryTokens,
+        customSectorTokens,
+        profile
+      );
+      out.push({ ...item, score, matchesSector });
+    }
+    out.sort((a, b) => b.score - a.score);
+    return out;
+  };
+
+  let scored = evaluate(allCandidates);
+  let sectorStrict = scored.filter((c) => c.matchesSector && c.score > 10);
+
+  // If the specific city has fewer than 4 sector-matching photos (e.g. inland "Cusco" + "Playa"),
+  // expand strictly to country + sector so the photos remain REAL photos of that country AND match the sector!
+  if (sectorStrict.length < 4 && country && normalizeToken(country) !== asciiMainPlace) {
+    const countryQueries = sectorTerms.map((term) => `${normalizeToken(country)} ${term}`);
+    const countryArrays = await Promise.all(
+      countryQueries.map((q) => searchWikimediaCommons(q, 24, true))
+    );
+    for (const arr of countryArrays) {
+      allCandidates.push(...arr);
+    }
+    scored = evaluate(allCandidates);
+    sectorStrict = scored.filter((c) => c.matchesSector && c.score > 10);
+  }
+
+  // Final safety fallback: if still fewer than 1 sector match, add broader place photos
+  if (sectorStrict.length === 0 && scored.length < 3) {
+    const broadPlace = await searchWikimediaCommons(`${disambiguatedPlace} panorama`, 18, false);
+    allCandidates.push(...broadPlace);
+    scored = evaluate(allCandidates);
+    sectorStrict = scored.filter((c) => c.matchesSector && c.score > 10);
+  }
+
+  // Strictly prioritize sector-matched results even if only 1–2 matched
+  const finalPool = sectorStrict.length > 0 ? sectorStrict : scored;
+  const top = finalPool.slice(0, 6);
+
+  return top.map((item, idx) => {
+    const niceTitle = cleanFileTitle(item.title) || cleanRegion;
+    const labelText =
+      item.fromCountryFallback && country
+        ? `${country} · ${cleanSector}`
+        : `${cleanRegion}`;
+    return {
+      id: `real-${item.pageid || idx}-${idx}`,
+      imageUrl: `/api/image-proxy?url=${encodeURIComponent(item.url)}`,
+      originalUrl: item.url,
+      sourcePageUrl: item.sourcePageUrl,
+      label: labelText,
+      caption: niceTitle.length > 72 ? `${niceTitle.slice(0, 69)}…` : niceTitle,
+      author: item.author || 'Wikimedia Commons',
+    };
+  });
+}
+
+// Simple bounded in-memory cache for proxied destination photos (fast slide switching + export)
+interface CachedImage {
+  contentType: string;
+  buffer: Buffer;
+  timestamp: number;
+}
+const imageCache = new Map<string, CachedImage>();
+const MAX_CACHE_ITEMS = 40;
+const CACHE_TTL_MS = 1000 * 60 * 30; // 30 minutes
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024; // 8 MB cap
+
+export async function fetchProxiedWikimediaImage(
+  rawUrl: string
+): Promise<{ contentType: string; buffer: Buffer } | { error: string; status: number }> {
+  const safeUrl = isAllowedWikimediaUrl(rawUrl);
+  if (!safeUrl) {
+    return { error: 'URL de imagen no permitida.', status: 400 };
+  }
+
+  const cacheKey = safeUrl.toString();
+  const cached = imageCache.get(cacheKey);
+  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+    return { contentType: cached.contentType, buffer: cached.buffer };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+
+  try {
+    const upstream = await fetch(cacheKey, {
+      signal: controller.signal,
+      redirect: 'follow',
+      headers: {
+        'User-Agent': USER_AGENT,
+        Accept: 'image/webp,image/jpeg,image/*;q=0.8',
+      },
+    });
+
+    if (upstream.url && !isAllowedWikimediaUrl(upstream.url)) {
+      return { error: 'Redirección no permitida.', status: 403 };
+    }
+
+    if (!upstream.ok) {
+      return { error: 'No se pudo cargar la fotografía.', status: upstream.status };
+    }
+
+    const contentType = upstream.headers.get('content-type') || 'image/jpeg';
+    if (!contentType.startsWith('image/')) {
+      return { error: 'El recurso no es una imagen válida.', status: 415 };
+    }
+
+    const arrayBuffer = await upstream.arrayBuffer();
+    if (arrayBuffer.byteLength > MAX_IMAGE_BYTES) {
+      return { error: 'La imagen supera el tamaño máximo permitido.', status: 413 };
+    }
+
+    const buffer = Buffer.from(arrayBuffer);
+
+    if (imageCache.size >= MAX_CACHE_ITEMS) {
+      const oldestKey = imageCache.keys().next().value;
+      if (oldestKey) imageCache.delete(oldestKey);
+    }
+    imageCache.set(cacheKey, { contentType, buffer, timestamp: Date.now() });
+
+    return { contentType, buffer };
+  } catch {
+    return { error: 'Error al descargar la fotografía de referencia.', status: 502 };
+  } finally {
+    clearTimeout(timer);
+  }
+}
