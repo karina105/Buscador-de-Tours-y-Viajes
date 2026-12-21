@@ -22,6 +22,11 @@ export function buildGoogleSearchUrl(tourName: string, region: string): string {
   return `https://www.google.com/search?q=${slug}`;
 }
 
+export function buildGoogleNewsUrl(queryText: string, region: string): string {
+  const slug = buildGoogleSearchSlug(queryText, region);
+  return `https://www.google.com/search?q=${slug}&tbm=nws`;
+}
+
 export function formatStage1Output(tours: TourItem[]): string {
   return tours
     .map((item) => {

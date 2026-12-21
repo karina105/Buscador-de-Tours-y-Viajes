@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import {
+  buildGoogleNewsUrl,
   buildGoogleSearchUrl,
   formatStage1Output,
   formatStage2Output,
@@ -493,9 +494,8 @@ async function createServer() {
             fecha: match?.fecha?.trim() || String(original.fecha ?? ''),
             resumen: match?.resumen?.trim() || String(original.resumen ?? ''),
             fuente: match?.fuente?.trim() || String(original.fuente ?? ''),
-            sourceUrl:
-              typeof original.sourceUrl === 'string' ? sanitizeHttpUrl(original.sourceUrl) : null,
-            googleSearchUrl: buildGoogleSearchUrl(title, translatedRegion),
+            sourceUrl: null,
+            googleSearchUrl: buildGoogleNewsUrl(title, translatedRegion),
           };
         }
       );
@@ -634,7 +634,6 @@ Resumen: [Resumen informativo en 1 a 2 oraciones en ${targetLanguage}]`,
           return m ? m[1].replace(/\*\*/g, '').replace(/\s+/g, ' ').trim() : '';
         };
 
-        const rawUrl = extract(['URL', 'Link', 'Enlace']);
         const titulo = extract(['T[ií]tulo', 'Titular']);
         const fechaPub = extract(['Fecha', 'Date']);
         const fuente = extract(['Fuente', 'Medio', 'Source']);
@@ -642,9 +641,6 @@ Resumen: [Resumen informativo en 1 a 2 oraciones en ${targetLanguage}]`,
 
         if (titulo) {
           const idx = newsItems.length;
-          const verifiedUrl =
-            verifyGroundedUrl(sanitizeHttpUrl(rawUrl), citations) ??
-            (citations[idx]?.url ? citations[idx].url : null);
           newsItems.push({
             index: idx + 1,
             label: `${String(idx + 1).padStart(2, '0')} / 03`,
@@ -652,8 +648,8 @@ Resumen: [Resumen informativo en 1 a 2 oraciones en ${targetLanguage}]`,
             fecha: fechaPub || fecha,
             resumen: resumen || titulo,
             fuente: fuente || 'Google News',
-            sourceUrl: verifiedUrl,
-            googleSearchUrl: buildGoogleSearchUrl(`${titulo} noticia`, region),
+            sourceUrl: null,
+            googleSearchUrl: buildGoogleNewsUrl(titulo, region),
           });
         }
       }

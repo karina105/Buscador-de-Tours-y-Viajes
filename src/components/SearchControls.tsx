@@ -1,31 +1,17 @@
-import { Globe, Search, Loader2, Upload, RefreshCw } from 'lucide-react';
-import { useRef, type ChangeEvent, type FormEvent } from 'react';
-import {
-  LANGUAGE_OPTIONS,
-  type LanguageCode,
-  type UiDictionary,
-} from '../i18n/translations.ts';
+import { Search, Loader2 } from 'lucide-react';
+import type { FormEvent } from 'react';
+import type { UiDictionary } from '../i18n/translations.ts';
 import { SECTOR_PRESETS } from '../utils/sectorMedia.ts';
 
 interface SearchControlsProps {
   region: string;
   sector: string;
   fecha: string;
-  language: LanguageCode;
-  isTranslating: boolean;
-  isLoadingPhotos: boolean;
-  realPhotosRegion: string | null;
-  selectedImageId: string;
-  hasCustomImage: boolean;
   isLoading: boolean;
   t: UiDictionary;
   onRegionChange: (value: string) => void;
   onSectorChange: (value: string) => void;
   onFechaChange: (value: string) => void;
-  onLanguageChange: (code: LanguageCode) => void;
-  onRefreshRealPhotos: () => void;
-  onSelectPresetImage: (presetId: string, sectorLabel?: string) => void;
-  onUploadCustomImage: (dataUrl: string, fileName: string) => void;
   onSubmit: (e: FormEvent) => void;
 }
 
@@ -45,39 +31,13 @@ export function SearchControls({
   region,
   sector,
   fecha,
-  language,
-  isTranslating,
-  isLoadingPhotos,
-  realPhotosRegion,
-  selectedImageId,
-  hasCustomImage,
   isLoading,
   t,
   onRegionChange,
   onSectorChange,
   onFechaChange,
-  onLanguageChange,
-  onRefreshRealPhotos,
-  onSelectPresetImage,
-  onUploadCustomImage,
   onSubmit,
 }: SearchControlsProps) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('image/')) return;
-    const reader = new FileReader();
-    reader.onloadend = () => {
-      if (typeof reader.result === 'string') {
-        onUploadCustomImage(reader.result, file.name);
-      }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
-  };
-
   return (
     <section
       id="inicio"
@@ -173,95 +133,6 @@ export function SearchControls({
             </button>
           </div>
         </form>
-
-        <div className="mt-4 pt-3 border-t border-[#E5E5E5] flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-medium tracking-[0.06em] uppercase text-[#555555] mr-1.5">
-              {realPhotosRegion
-                ? `${t.realPhotosActiveLabel} ${realPhotosRegion}:`
-                : t.galleryLabel}
-            </span>
-            <button
-              type="button"
-              onClick={onRefreshRealPhotos}
-              disabled={isLoadingPhotos || !region.trim()}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[12px] font-medium rounded-none border bg-[#0D0D0D] text-white border-[#0D0D0D] hover:bg-[#2B2B2B] transition-colors disabled:opacity-50 whitespace-nowrap"
-            >
-              {isLoadingPhotos ? (
-                <Loader2 className="w-3 h-3 animate-spin shrink-0" aria-hidden="true" />
-              ) : (
-                <RefreshCw className="w-3 h-3 shrink-0" aria-hidden="true" />
-              )}
-              <span>{isLoadingPhotos ? t.loadingRealPhotos : t.realPhotosButton}</span>
-            </button>
-
-            {SECTOR_PRESETS.map((preset) => {
-              const label = t.sectors[preset.id]?.label ?? preset.label;
-              const active =
-                !hasCustomImage &&
-                (selectedImageId === preset.id ||
-                  sector.trim().toLowerCase() === label.toLowerCase());
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => onSelectPresetImage(preset.id, label)}
-                  className={`px-2.5 py-1 text-[12px] font-medium rounded-none border transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-[#0D0D0D] text-white border-[#0D0D0D]'
-                      : 'bg-white text-[#0D0D0D] border-[#E5E5E5] hover:border-[#0D0D0D]'
-                  }`}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <label
-              htmlFor="select-language"
-              className="inline-flex items-center gap-1.5 px-2.5 h-8 bg-[#F9F9F9] border border-[#E5E5E5] text-[12px] text-[#0D0D0D]"
-            >
-              <Globe className="w-3.5 h-3.5 text-[#555555] shrink-0" aria-hidden="true" />
-              <span className="sr-only">{t.languageLabel}</span>
-              <select
-                id="select-language"
-                value={language}
-                disabled={isTranslating}
-                onChange={(e) => onLanguageChange(e.target.value as LanguageCode)}
-                className="bg-transparent text-[12px] font-medium text-[#0D0D0D] focus:outline-none cursor-pointer disabled:opacity-60"
-              >
-                {LANGUAGE_OPTIONS.map((opt) => (
-                  <option key={opt.code} value={opt.code}>
-                    {opt.nativeName}
-                  </option>
-                ))}
-              </select>
-            </label>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              onChange={handleFileChange}
-              className="sr-only"
-              aria-label={t.uploadPhoto}
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className={`h-8 inline-flex items-center gap-1.5 px-3 text-[12px] font-medium rounded-none border transition-colors whitespace-nowrap ${
-                hasCustomImage
-                  ? 'bg-[#0D0D0D] text-white border-[#0D0D0D]'
-                  : 'bg-[#F9F9F9] text-[#0D0D0D] border-[#E5E5E5] hover:border-[#0D0D0D]'
-              }`}
-            >
-              <Upload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              <span>{hasCustomImage ? t.changePhoto : t.uploadPhoto}</span>
-            </button>
-          </div>
-        </div>
       </div>
     </section>
   );

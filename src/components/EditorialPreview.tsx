@@ -1,6 +1,7 @@
-import { ArrowRight, ArrowUpRight, AlertCircle, Loader2, Newspaper, RotateCcw } from 'lucide-react';
+import { ArrowRight, AlertCircle, Loader2, Newspaper, RotateCcw } from 'lucide-react';
 import type { UiDictionary } from '../i18n/translations.ts';
-import type { NewsItem, SearchQuery, SourceCitation, TourItem } from '../types/travel.ts';
+import type { NewsItem, SearchQuery, TourItem } from '../types/travel.ts';
+import { buildGoogleNewsUrl } from '../utils/formatter.ts';
 import { HeroCarousel, type HeroSlide } from './HeroCarousel.tsx';
 
 interface EditorialPreviewProps {
@@ -13,7 +14,6 @@ interface EditorialPreviewProps {
   onTogglePlaySlides: () => void;
   tours: TourItem[];
   news: NewsItem[];
-  citations: SourceCitation[];
   isLoading: boolean;
   isLoadingNews: boolean;
   isTranslating: boolean;
@@ -21,8 +21,8 @@ interface EditorialPreviewProps {
   newsError: string | null;
   translationError: string | null;
   t: UiDictionary;
+  hasSearched: boolean;
   onRetry: () => void;
-  onTriggerEmptySearch?: () => void;
 }
 
 export function EditorialPreview({
@@ -35,7 +35,6 @@ export function EditorialPreview({
   onTogglePlaySlides,
   tours,
   news,
-  citations,
   isLoading,
   isLoadingNews,
   isTranslating,
@@ -43,13 +42,18 @@ export function EditorialPreview({
   newsError,
   translationError,
   t,
+  hasSearched,
   onRetry,
 }: EditorialPreviewProps) {
   const displayRegion = query.region.trim() || t.toDefine;
   const displaySector = query.sector.trim() || t.toDefine;
   const displayFecha = query.fecha.trim() || t.toDefine;
-
-  const hasContent = tours.length > 0 || news.length > 0 || isLoading || isLoadingNews;
+  const destinationNewsGoogleUrl = query.region.trim()
+    ? buildGoogleNewsUrl(
+        query.sector.trim() ? `${query.sector.trim()} tours` : 'tours',
+        query.region.trim()
+      )
+    : '';
 
   return (
     <div className="w-full bg-white">
@@ -65,35 +69,37 @@ export function EditorialPreview({
         t={t}
       />
 
-      {/* Barra de Contexto justo debajo de la galería */}
-      <div className="w-full bg-[#F1F1F1] border-b border-[#E5E5E5]">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="text-[12px] font-semibold tracking-[0.06em] uppercase text-[#0D0D0D] flex flex-wrap items-center gap-y-1">
-            <span>
-              {t.contextDestination}: {displayRegion}
-            </span>
-            <span className="mx-2.5 text-[#555555] font-normal" aria-hidden="true">
-              |
-            </span>
-            <span>
-              {t.contextEnvironment}: {displaySector}
-            </span>
-            <span className="mx-2.5 text-[#555555] font-normal" aria-hidden="true">
-              |
-            </span>
-            <span>
-              {t.contextDate}: {displayFecha}
-            </span>
-          </div>
-
-          {isTranslating && (
-            <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#555555]">
-              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
-              <span>{t.translating}</span>
+      {/* Barra de Contexto visible únicamente después de buscar */}
+      {hasSearched && (
+        <div className="w-full bg-[#F1F1F1] border-b border-[#E5E5E5]">
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[12px] font-semibold tracking-[0.06em] uppercase text-[#0D0D0D] flex flex-wrap items-center gap-y-1">
+              <span>
+                {t.contextDestination}: {displayRegion}
+              </span>
+              <span className="mx-2.5 text-[#555555] font-normal" aria-hidden="true">
+                |
+              </span>
+              <span>
+                {t.contextEnvironment}: {displaySector}
+              </span>
+              <span className="mx-2.5 text-[#555555] font-normal" aria-hidden="true">
+                |
+              </span>
+              <span>
+                {t.contextDate}: {displayFecha}
+              </span>
             </div>
-          )}
+
+            {isTranslating && (
+              <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[#555555]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                <span>{t.translating}</span>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Aviso si falla la traducción de tours */}
       {translationError && (
@@ -193,18 +199,6 @@ export function EditorialPreview({
                           <span>{t.viewDetails}</span>
                           <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         </a>
-
-                        {item.sourceUrl && (
-                          <a
-                            href={item.sourceUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-[12px] font-medium text-[#555555] hover:text-[#0D0D0D] transition-colors"
-                          >
-                            <span>{t.verifiedSource}</span>
-                            <ArrowUpRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          </a>
-                        )}
                       </div>
                     </div>
                   </div>
@@ -212,42 +206,10 @@ export function EditorialPreview({
               );
             })}
           </div>
-        ) : !hasContent ? (
-          <div className="w-full bg-white">
-            <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-12 border-b border-[#E5E5E5]">
-              <div className="max-w-[660px]">
-                <p className="font-mono tabular-nums text-[12px] tracking-[0.1em] text-[#555555] mb-3">
-                  01 — 03
-                </p>
-                <h2 className="font-serif text-[26px] sm:text-[30px] font-semibold leading-[1.2] text-[#0D0D0D] mb-3 [text-wrap:balance]">
-                  {t.emptyHeadline}
-                </h2>
-                <p className="text-[15px] leading-[1.65] text-[#555555]">
-                  {t.emptyBody}
-                </p>
-              </div>
-            </div>
-
-            {t.emptySteps.map((stepText, idx) => (
-              <div
-                key={idx}
-                className={`w-full border-b border-[#E5E5E5] ${
-                  idx % 2 === 1 ? 'bg-[#F9F9F9]' : 'bg-white'
-                }`}
-              >
-                <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 flex flex-col sm:flex-row sm:items-baseline gap-2 sm:gap-6">
-                  <span className="font-mono tabular-nums text-[12px] tracking-[0.1em] text-[#555555] shrink-0">
-                    {`0${idx + 1} / 03`}
-                  </span>
-                  <span className="text-[14px] text-[#555555]">{stepText}</span>
-                </div>
-              </div>
-            ))}
-          </div>
         ) : null}
 
-        {/* Sección de Noticias del Destino y Tours con enlaces a Google */}
-        {(isLoadingNews || news.length > 0 || newsError) && (
+        {/* Sección de Noticias del Destino y Tours con enlaces exclusivamente a Google */}
+        {hasSearched && (isLoadingNews || news.length > 0 || newsError || destinationNewsGoogleUrl) && (
           <section
             aria-label={t.newsSectionTitle}
             className={`w-full bg-white ${
@@ -265,12 +227,22 @@ export function EditorialPreview({
                     {t.newsSectionTitle}
                   </h2>
                 </div>
-                {isLoadingNews && (
+                {isLoadingNews ? (
                   <div className="inline-flex items-center gap-1.5 text-[12px] text-[#555555]">
                     <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
                     <span>{t.newsLoadingText}</span>
                   </div>
-                )}
+                ) : news.length > 0 && destinationNewsGoogleUrl ? (
+                  <a
+                    href={destinationNewsGoogleUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 text-[13px] font-bold text-[#0D0D0D] border-b border-[#0D0D0D] pb-0.5 hover:text-[#555555] hover:border-[#555555] transition-colors shrink-0"
+                  >
+                    <span>{t.newsViewOnGoogle}</span>
+                    <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  </a>
+                ) : null}
               </div>
             </div>
 
@@ -331,18 +303,6 @@ export function EditorialPreview({
                             <span>{t.newsViewOnGoogle}</span>
                             <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                           </a>
-
-                          {item.sourceUrl && (
-                            <a
-                              href={item.sourceUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 text-[12px] font-medium text-[#555555] hover:text-[#0D0D0D] transition-colors"
-                            >
-                              <span>{t.verifiedSource}</span>
-                              <ArrowUpRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                            </a>
-                          )}
                         </div>
                       </div>
                     </div>
@@ -351,40 +311,24 @@ export function EditorialPreview({
               </div>
             ) : (
               <div className="w-full border-b border-[#E5E5E5] bg-white">
-                <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 text-[13px] text-[#555555]">
-                  {newsError || t.newsEmptyHint}
+                <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6 flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-[13px] text-[#555555]">
+                    {newsError || t.newsEmptyHint}
+                  </span>
+                  {destinationNewsGoogleUrl && (
+                    <a
+                      href={destinationNewsGoogleUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-[13px] font-bold text-[#0D0D0D] border-b border-[#0D0D0D] pb-0.5 hover:text-[#555555] hover:border-[#555555] transition-colors shrink-0"
+                    >
+                      <span>{t.newsViewOnGoogle}</span>
+                      <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    </a>
+                  )}
                 </div>
               </div>
             )}
-          </section>
-        )}
-
-        {citations.length > 0 && (
-          <section
-            aria-label={t.verifiedSourcesHeading}
-            className="w-full bg-white border-b border-[#E5E5E5]"
-          >
-            <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-6">
-              <p className="text-[11px] font-semibold tracking-[0.08em] uppercase text-[#555555] mb-3">
-                {t.verifiedSourcesHeading}
-              </p>
-              <div className="flex flex-wrap gap-x-6 gap-y-2">
-                {citations.slice(0, 6).map((citation) => (
-                  <a
-                    key={citation.url}
-                    href={citation.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[12px] text-[#555555] hover:text-[#0D0D0D] underline underline-offset-4 decoration-[#C8C8C8] hover:decoration-[#0D0D0D] transition-colors max-w-[320px] truncate"
-                  >
-                    <span className="truncate">
-                      {citation.title || citation.url.replace(/^https?:\/\/(www\.)?/, '')}
-                    </span>
-                    <ArrowUpRight className="w-3 h-3 shrink-0" aria-hidden="true" />
-                  </a>
-                ))}
-              </div>
-            </div>
           </section>
         )}
       </main>
