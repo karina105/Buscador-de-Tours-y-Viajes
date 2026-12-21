@@ -2,6 +2,7 @@ import { Search, Loader2 } from 'lucide-react';
 import type { FormEvent } from 'react';
 import type { LanguageCode, UiDictionary } from '../i18n/translations.ts';
 import { SECTOR_PRESETS } from '../utils/sectorMedia.ts';
+import { SectorCombobox } from './SectorCombobox.tsx';
 
 interface SearchControlsProps {
   region: string;
@@ -131,21 +132,18 @@ export function SearchControls({
               >
                 {t.sectorLabel}
               </label>
-              <input
+              <SectorCombobox
                 id="input-sector"
-                type="text"
-                list="sector-suggestions"
                 value={sector}
-                onChange={(e) => onSectorChange(e.target.value)}
+                onChange={onSectorChange}
                 placeholder={t.sectorPlaceholder}
+                language={language}
                 maxLength={80}
-                className="w-full h-11 px-3.5 bg-[#FBFBF9] border border-[#DFDCD3] text-[14px] text-[#171C19] placeholder:text-[#6B746F] rounded-[10px] focus:border-[#1B4332] focus:bg-white focus:outline-none transition-colors"
+                options={SECTOR_PRESETS.map((preset) => ({
+                  id: preset.id,
+                  label: t.sectors[preset.id]?.label ?? preset.label,
+                }))}
               />
-              <datalist id="sector-suggestions">
-                {SECTOR_PRESETS.map((preset) => (
-                  <option key={preset.id} value={t.sectors[preset.id]?.label ?? preset.label} />
-                ))}
-              </datalist>
             </div>
 
             <div className="md:col-span-3">

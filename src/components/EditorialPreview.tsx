@@ -85,7 +85,7 @@ function buildQuickSearchCards(
         label: '01 / 03',
         meta: `${safeRegion} · Viaje y temporada`,
         title: `Noticias de viaje en ${safeRegion}`,
-        summary: `Novedades filtradas sobre turismo, parques y temporada ${safeFecha ? `(${safeFecha})` : ''} sin sucesos ni ruido.`.replace(/\s+/g, ' '),
+        summary: `Novedades filtradas sobre turismo, parques y temporada${safeFecha ? ` (${safeFecha})` : ''}.`,
         url: buildSimpleDestinationNewsUrl({
           region: safeRegion,
           sector: safeSector,
