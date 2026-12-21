@@ -8,6 +8,7 @@ export interface HeroSlide {
   label: string;
   caption: string;
   sourcePageUrl?: string;
+  sourceName?: string;
   isRealPhoto?: boolean;
 }
 
@@ -47,8 +48,12 @@ export function HeroCarousel({
   const handlePrev = () => onChangeIndex((safeIndex - 1 + slides.length) % slides.length);
   const handleNext = () => onChangeIndex((safeIndex + 1) % slides.length);
 
-  // Show only the clean short credit ("Lugar, Estado/Provincia, País") with zero counters or technical tags
+  // Single-line short credit: "Lugar, Estado/Provincia, País · Fuente: [Nombre]" only when verified attribution is required
   const shortCredit = currentSlide?.label?.trim() || fallbackTitle;
+  const cleanSourceName = currentSlide?.sourceName?.trim();
+  const footerCredit = cleanSourceName
+    ? `${shortCredit} · ${t.photoSourceLabel}: ${cleanSourceName}`
+    : shortCredit;
 
   return (
     <section
@@ -91,10 +96,13 @@ export function HeroCarousel({
         })}
       </div>
 
-      {/* Crédito corto (Lugar, Estado/Provincia, País) y controles minimalistas debajo de la foto */}
+      {/* Crédito corto de una línea y controles minimalistas debajo de la foto */}
       <div className="px-5 py-3.5 bg-white border-t border-[#ECEAE3] flex items-center justify-between gap-4">
-        <span className="text-[13px] font-medium text-[#4A554F] truncate">
-          {isLoadingPhotos ? t.loadingRealPhotos : shortCredit}
+        <span
+          className="text-[13px] font-medium text-[#4A554F] truncate whitespace-nowrap"
+          title={isLoadingPhotos ? undefined : footerCredit}
+        >
+          {isLoadingPhotos ? t.loadingRealPhotos : footerCredit}
         </span>
 
         {slides.length > 1 && (

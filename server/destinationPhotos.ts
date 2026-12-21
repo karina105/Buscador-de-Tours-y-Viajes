@@ -5,7 +5,7 @@ export interface DestinationPhotoItem {
   sourcePageUrl: string;
   label: string;
   caption: string;
-  author?: string;
+  sourceName?: string;
 }
 
 const USER_AGENT = 'ExploraYViaja/1.0 (https://explora-viaja.local; editorial travel app)';
@@ -419,10 +419,53 @@ interface RawWikiCandidate {
   height: number;
   mime: string;
   description: string;
-  author: string;
+  sourceName?: string;
   score: number;
   matchesSector: boolean;
   fromCountryFallback: boolean;
+}
+
+function resolveVerifiedWikimediaSourceName(
+  sourcePageUrl: string,
+  extmetadata?: {
+    LicenseShortName?: { value?: string };
+    AttributionRequired?: { value?: string };
+    UsageTerms?: { value?: string };
+  }
+): string | undefined {
+  try {
+    const parsed = new URL(sourcePageUrl);
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'commons.wikimedia.org') {
+      return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+
+  const licenseShort = cleanHtml(extmetadata?.LicenseShortName?.value);
+  const usageTerms = cleanHtml(extmetadata?.UsageTerms?.value);
+  const attributionRequired = cleanHtml(extmetadata?.AttributionRequired?.value).toLowerCase();
+
+  // No verified license metadata -> omit source attribution
+  if (!licenseShort && !usageTerms) return undefined;
+
+  const combinedLicense = `${licenseShort} ${usageTerms}`;
+  // Public domain / CC0 / explicit AttributionRequired=false -> no attribution required
+  if (
+    attributionRequired === 'false' ||
+    /\b(cc0|creative commons zero|public domain|pd-|pd$)\b/i.test(combinedLicense)
+  ) {
+    return undefined;
+  }
+
+  if (
+    attributionRequired === 'true' ||
+    /\b(cc[- ]?by|creative commons attribution|gfdl|attribution)\b/i.test(combinedLicense)
+  ) {
+    return 'Wikimedia Commons';
+  }
+
+  return undefined;
 }
 
 function isValidTravelPhoto(
@@ -497,6 +540,9 @@ async function searchWikimediaCommons(
             extmetadata?: {
               ImageDescription?: { value?: string };
               Artist?: { value?: string };
+              LicenseShortName?: { value?: string };
+              AttributionRequired?: { value?: string };
+              UsageTerms?: { value?: string };
             };
           }>;
         }
@@ -524,17 +570,20 @@ async function searchWikimediaCommons(
 
     if (!isValidTravelPhoto(title, mime, width, height, description)) continue;
 
+    const sourcePageUrl =
+      info.descriptionurl || `https://commons.wikimedia.org/wiki/${encodeURIComponent(title)}`;
+    const sourceName = resolveVerifiedWikimediaSourceName(sourcePageUrl, info.extmetadata);
+
     results.push({
       pageid: page.pageid || 0,
       title,
       url: cleanUrl,
-      sourcePageUrl:
-        info.descriptionurl || `https://commons.wikimedia.org/wiki/${encodeURIComponent(title)}`,
+      sourcePageUrl,
       width,
       height,
       mime,
       description,
-      author: cleanHtml(info.extmetadata?.Artist?.value).slice(0, 80),
+      ...(sourceName ? { sourceName } : {}),
       fromCountryFallback,
     });
   }
@@ -745,6 +794,7 @@ export async function fetchRealDestinationPhotos(
       sourcePageUrl: item.sourcePageUrl,
       label: shortCredit,
       caption: shortCredit,
+      ...(item.sourceName ? { sourceName: item.sourceName } : {}),
     };
   });
 }

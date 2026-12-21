@@ -42,7 +42,7 @@ export interface DestinationPhoto {
   sourcePageUrl: string;
   label: string;
   caption: string;
-  author?: string;
+  sourceName?: string;
 }
 
 export interface NewsItem {

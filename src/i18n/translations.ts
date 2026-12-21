@@ -86,6 +86,7 @@ export interface UiDictionary {
   realPhotosActiveLabel: string;
   fallbackGalleryLabel: string;
   sourceCreditLabel: string;
+  photoSourceLabel: string;
   newsSectionKicker: string;
   newsSectionTitle: string;
   newsLoadingText: string;
@@ -173,6 +174,7 @@ export const TRANSLATIONS: Record<LanguageCode, UiDictionary> = {
     realPhotosActiveLabel: 'Fotos reales de',
     fallbackGalleryLabel: 'Galería de entorno',
     sourceCreditLabel: 'Wikimedia',
+    photoSourceLabel: 'Fuente',
     newsSectionKicker: 'ACTUALIDAD DEL DESTINO',
     newsSectionTitle: 'Noticias recientes sobre destinos y tours',
     newsLoadingText: 'Buscando noticias recientes…',
@@ -265,6 +267,7 @@ export const TRANSLATIONS: Record<LanguageCode, UiDictionary> = {
     realPhotosActiveLabel: 'Real photos of',
     fallbackGalleryLabel: 'Preset gallery',
     sourceCreditLabel: 'Wikimedia',
+    photoSourceLabel: 'Source',
     newsSectionKicker: 'DESTINATION NEWS',
     newsSectionTitle: 'Recent news on destinations and tours',
     newsLoadingText: 'Loading recent news…',
@@ -357,6 +360,7 @@ export const TRANSLATIONS: Record<LanguageCode, UiDictionary> = {
     realPhotosActiveLabel: 'Fotos reais de',
     fallbackGalleryLabel: 'Galeria do setor',
     sourceCreditLabel: 'Wikimedia',
+    photoSourceLabel: 'Fonte',
     newsSectionKicker: 'NOTÍCIAS DO DESTINO',
     newsSectionTitle: 'Notícias recentes sobre destinos e passeios',
     newsLoadingText: 'Buscando notícias recentes…',
@@ -449,6 +453,7 @@ export const TRANSLATIONS: Record<LanguageCode, UiDictionary> = {
     realPhotosActiveLabel: 'Photos réelles de',
     fallbackGalleryLabel: 'Galerie du secteur',
     sourceCreditLabel: 'Wikimedia',
+    photoSourceLabel: 'Source',
     newsSectionKicker: 'ACTUALITÉS',
     newsSectionTitle: 'Actualités récentes sur la destination et les tours',
     newsLoadingText: 'Recherche d’actualités…',
@@ -541,6 +546,7 @@ export const TRANSLATIONS: Record<LanguageCode, UiDictionary> = {
     realPhotosActiveLabel: 'Foto reali di',
     fallbackGalleryLabel: 'Galleria del settore',
     sourceCreditLabel: 'Wikimedia',
+    photoSourceLabel: 'Fonte',
     newsSectionKicker: 'NOTIZIE SULLA DESTINAZIONE',
     newsSectionTitle: 'Notizie recenti su destinazioni e tour',
     newsLoadingText: 'Ricerca notizie recenti…',
@@ -633,6 +639,7 @@ export const TRANSLATIONS: Record<LanguageCode, UiDictionary> = {
     realPhotosActiveLabel: 'Echte Fotos von',
     fallbackGalleryLabel: 'Galerie',
     sourceCreditLabel: 'Wikimedia',
+    photoSourceLabel: 'Quelle',
     newsSectionKicker: 'REISE-NACHRICHTEN',
     newsSectionTitle: 'Aktuelle Nachrichten zu Reiseziel & Touren',
     newsLoadingText: 'Suche aktuelle Nachrichten…',

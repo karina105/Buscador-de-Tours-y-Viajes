@@ -85,15 +85,6 @@ const SEASON_MONTHS: Record<'north' | 'south', Record<'verano' | 'otono' | 'invi
   },
 };
 
-const NOISE_EXCLUSIONS: Record<string, string[]> = {
-  es: ['protestas', 'disturbios', 'policia', 'violencia', 'elecciones', 'futbol'],
-  en: ['protests', 'riots', 'police', 'violence', 'election', 'soccer'],
-  pt: ['protestos', 'disturbios', 'policia', 'violencia', 'eleicoes', 'futebol'],
-  fr: ['manifestations', 'emeutes', 'police', 'violence', 'elections', 'football'],
-  it: ['proteste', 'scontri', 'polizia', 'violenza', 'elezioni', 'calcio'],
-  de: ['proteste', 'krawalle', 'polizei', 'gewalt', 'wahlen', 'fussball'],
-};
-
 const INTENT_KEYWORDS: Record<TravelSearchIntent, Record<string, string>> = {
   news: {
     es: 'viaje guia turismo',
@@ -296,15 +287,6 @@ export function buildGoogleNewsUrl(queryText: string, region: string): string {
   return `https://www.google.com/search?q=${slug}&tbm=nws`;
 }
 
-const SIMPLE_NEWS_EXCLUSIONS: Record<string, [string, string]> = {
-  es: ['futbol', 'elecciones'],
-  en: ['soccer', 'election'],
-  pt: ['futebol', 'eleicoes'],
-  fr: ['football', 'elections'],
-  it: ['calcio', 'elezioni'],
-  de: ['fussball', 'wahlen'],
-};
-
 const SIMPLE_TRAVEL_WORD: Record<string, string> = {
   es: 'turismo guia',
   en: 'travel guide',
@@ -315,10 +297,9 @@ const SIMPLE_TRAVEL_WORD: Record<string, string> = {
 };
 
 /**
- * Enlace simplificado para la tarjeta 01 / 03 (noticias y actualidad del destino):
- * destino + sector + (año o estación sin fecha DD/MM/AAAA) + filtro viaje/guía
- * y máximo 2 exclusiones, en búsqueda web general de Google (sin &tbm=nws)
- * para evitar resultados vacíos.
+ * Enlace simplificado para actualidad del destino:
+ * destino + sector + (año o estación sin fecha DD/MM/AAAA) + viaje/guía,
+ * en búsqueda web general de Google (sin &tbm=nws y sin operadores de exclusión).
  */
 export function buildSimpleDestinationNewsUrl({
   region,
@@ -331,7 +312,7 @@ export function buildSimpleDestinationNewsUrl({
   fecha?: string;
   language?: string;
 }): string {
-  const lang = SIMPLE_NEWS_EXCLUSIONS[language] ? language : 'es';
+  const lang = SIMPLE_TRAVEL_WORD[language] ? language : 'es';
   const regionPart = normalizeTokenText(region);
   const sectorRaw = normalizeTokenText(sector ?? '');
   const sectorPart =
@@ -370,16 +351,15 @@ export function buildSimpleDestinationNewsUrl({
     }
   }
 
-  // Max 2 exclusions, general Google web search (no &tbm=nws) so it never returns empty
-  const exclusions = SIMPLE_NEWS_EXCLUSIONS[lang].map((w) => `-${w}`);
-  const finalQuery = [...uniqueTokens, ...exclusions].join('+');
+  // Clean Google web search (no exclusions, no &tbm=nws) so results stay relevant and broad
+  const finalQuery = uniqueTokens.join('+');
 
   return `https://www.google.com/search?q=${finalQuery}`;
 }
 
 /**
- * Construye URLs de Google priorizando viajes, rutas, parques, temporada (según hemisferio)
- * y exclusiones básicas contra ruido (-protestas, -elecciones, -futbol, etc.).
+ * Construye URLs de Google con palabras limpias de destino, sector,
+ * fecha/temporada (según hemisferio) y viaje/guía, sin operadores de exclusión.
  */
 export function buildTravelGoogleUrl({
   region,
@@ -411,10 +391,9 @@ export function buildTravelGoogleUrl({
     }
   }
 
-  // Keep query compact so Google handles all operators cleanly
+  // Keep query compact with clean words only (no negative exclusion operators)
   const coreTokens = uniqueTokens.slice(0, 18);
-  const exclusions = (NOISE_EXCLUSIONS[lang] ?? NOISE_EXCLUSIONS.es).map((w) => `-${w}`);
-  const finalQuery = [...coreTokens, ...exclusions].join('+');
+  const finalQuery = coreTokens.join('+');
   const suffix = intent === 'news' ? '&tbm=nws' : '';
 
   return `https://www.google.com/search?q=${finalQuery}${suffix}`;

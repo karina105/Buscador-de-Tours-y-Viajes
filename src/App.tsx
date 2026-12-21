@@ -125,6 +125,7 @@ export default function App() {
       label: photo.label,
       caption: photo.caption,
       sourcePageUrl: photo.sourcePageUrl,
+      sourceName: photo.sourceName,
       isRealPhoto: true,
     }));
 
