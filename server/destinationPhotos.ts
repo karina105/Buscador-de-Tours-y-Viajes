@@ -182,9 +182,9 @@ const SECTOR_PROFILES: SectorSearchProfile[] = [
   {
     id: 'gastronomia',
     detectRegex: /\b(gastronomia|vino|vinedo|bodega|culinario|cocina|comida|cafe|cata|mercado|enoturismo|sabores|gastronomy|food|wine|vineyard|winery|cuisine|gastronomie|vin|wein|vinho)\b/i,
-    commonsQueries: ['vineyard', 'market', 'cuisine'],
-    mustMatchRegex: /\b(vineyard|vineyards|vinedo|vinedos|winery|bodega|wine|vino|vinho|wein|market|mercado|food|comida|cuisine|cocina|culinary|dish|plato|restaurant|restaurante|cafe|coffee|harvest|cosecha|grape|uva|olive|olivo|cheese|queso|bread|pan|street food|taco|mole|ceviche|pasta|tapas|pastry)\b/i,
-    antiMatchRegex: /\b(cemetery|airport|subway|highway|battle|war)\b/i,
+    commonsQueries: ['vineyard', 'winery', 'food market', 'restaurant'],
+    mustMatchRegex: /\b(vineyard|vineyards|vinedo|vinedos|winery|bodega|cantina|wine|vino|vinho|wein|restaurant|restaurante|trattoria|osteria|cafe|bistro|terrace|terraza|harvest|cosecha|grape|uva|olive|olivo|market|mercado|cuisine|cocina|culinary|food|comida|cheese|queso|bread|pan|pasta|taco|mole|pastry|chianti|montalcino|val d orcia)\b/i,
+    antiMatchRegex: /\b(cemetery|airport|subway|highway|battle|war|raw fish|dead fish|fishmonger|fish market|pescaderia|peixaria|fish stall|herring|sardine|salmon fillet|butcher|carniceria|slaughter|carcass|raw meat|supermarket|grocery|vending|packaging|canned|label|logo|factory|warehouse|trash|dump)\b/i,
   },
   {
     id: 'aventura',
@@ -289,10 +289,76 @@ function cleanFileTitle(rawTitle: string): string {
   return rawTitle
     .replace(/^File:/i, '')
     .replace(/\.(jpg|jpeg|webp|png)$/i, '')
-    .replace(/[_-]+/g, ' ')
-    .replace(/\s*\(\d+\)\s*$/g, '')
+    .replace(/\b(panoramio|wikimedia|commons|flickr|unsplash|shutterstock|getty)\b/gi, ' ')
+    .replace(/\b(dsc|img|pxl|dji|gp|sam|mg|p)\s*[_-]?\d{3,}\w*\b/gi, ' ')
+    .replace(/\b\d{4,}\b/g, ' ')
+    .replace(/\s*\([^)]*\)/g, ' ')
+    .replace(/\s*\[[^\]]*\]/g, ' ')
+    .replace(/[_–—]+/g, ' ')
+    .replace(/\s+-\s+/g, ', ')
+    .replace(/\s*,\s*,+/g, ', ')
+    .replace(/^[,\s-]+|[,\s-]+$/g, '')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+const GENERIC_CAPTION_WORDS = new Set([
+  'view', 'vista', 'panorama', 'panoramic', 'panoramica', 'photo', 'foto', 'image', 'imagen',
+  'landscape', 'paisaje', 'sunset', 'sunrise', 'atardecer', 'amanecer', 'morning', 'evening',
+  'summer', 'winter', 'spring', 'autumn', 'fall', 'verano', 'invierno', 'primavera', 'otono',
+  'by', 'the', 'from', 'near', 'and', 'del', 'las', 'los', 'con', 'para', 'por', 'una', 'uno',
+  'crop', 'cropped', 'edited', 'hdr', 'raw', 'file', 'untitled', 'dsc', 'img', 'wiki',
+  'north', 'south', 'east', 'west', 'central', 'old', 'new', 'great', 'high', 'big', 'small',
+]);
+
+function buildShortLocationCredit(
+  rawTitle: string,
+  cleanRegion: string,
+  country: string | null,
+  fromCountryFallback: boolean
+): string {
+  const baseLocation = fromCountryFallback && country ? country : cleanRegion;
+  const cleaned = cleanFileTitle(rawTitle);
+  if (!cleaned) return baseLocation;
+
+  // Split into segments (e.g. "Montalcino, Toscana" -> ["Montalcino", "Toscana"])
+  const segments = cleaned
+    .split(/,/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 3 && s.length <= 28 && !/\d/.test(s));
+
+  const baseNorm = normalizeToken(baseLocation);
+  const firstSegment = segments[0] ?? '';
+  const firstNorm = normalizeToken(firstSegment);
+  const firstWords = firstNorm.split(/\s+/).filter(Boolean);
+
+  const isAliasDuplicate = Object.entries(PLACE_ALIASES).some(
+    ([esKey, enVal]) =>
+      (baseNorm.includes(esKey) && firstNorm.includes(normalizeToken(enVal))) ||
+      (baseNorm.includes(normalizeToken(enVal)) && firstNorm.includes(esKey))
+  );
+
+  const isUsefulSubPlace =
+    firstSegment.length >= 3 &&
+    firstSegment.length <= 24 &&
+    firstWords.length >= 1 &&
+    firstWords.length <= 2 &&
+    !baseNorm.includes(firstNorm) &&
+    !firstNorm.includes(baseNorm) &&
+    !isAliasDuplicate &&
+    !firstWords.every((w) => GENERIC_CAPTION_WORDS.has(w)) &&
+    /^[a-zA-ZÀ-ÿ'’\s-]+$/.test(firstSegment) &&
+    !/\b(by|photo|view|street|market|food|fish|plate|wine|bottle|glass|dish|meal|salad|cake|bread|soup|meat|chicken|dog|cat|car|bus|train|road|beach|playa|coast|scene|shot|vineyard|vineyards|winery|mountain|mountains|hills?|valley|in|of|at|on|over|above|around|near|quintessential|typical|beautiful|amazing|classic|morning|evening|afternoon|night|aerial|drone|looking|across|towards|between|outside|inside)\b/i.test(
+      firstNorm
+    );
+
+  // Format cleanly as "Lugar, Estado/Provincia, País" when a clean sub-place is present
+  if (isUsefulSubPlace && !fromCountryFallback) {
+    const titleCased = firstSegment.replace(/\b[a-zà-ÿ]/g, (c) => c.toUpperCase());
+    return `${titleCased}, ${baseLocation}`;
+  }
+
+  return baseLocation;
 }
 
 function normalizeToken(input: string): string {
@@ -666,19 +732,19 @@ export async function fetchRealDestinationPhotos(
   const top = finalPool.slice(0, 6);
 
   return top.map((item, idx) => {
-    const niceTitle = cleanFileTitle(item.title) || cleanRegion;
-    const labelText =
-      item.fromCountryFallback && country
-        ? `${country} · ${cleanSector}`
-        : `${cleanRegion}`;
+    const shortCredit = buildShortLocationCredit(
+      item.title,
+      cleanRegion,
+      country,
+      item.fromCountryFallback
+    );
     return {
       id: `real-${item.pageid || idx}-${idx}`,
       imageUrl: `/api/image-proxy?url=${encodeURIComponent(item.url)}`,
       originalUrl: item.url,
       sourcePageUrl: item.sourcePageUrl,
-      label: labelText,
-      caption: niceTitle.length > 72 ? `${niceTitle.slice(0, 69)}…` : niceTitle,
-      author: item.author || 'Wikimedia Commons',
+      label: shortCredit,
+      caption: shortCredit,
     };
   });
 }

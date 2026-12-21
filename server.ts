@@ -5,8 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import {
-  buildGoogleNewsUrl,
-  buildGoogleSearchUrl,
+  buildTravelGoogleUrl,
   formatStage1Output,
   formatStage2Output,
 } from './src/utils/formatter.ts';
@@ -214,34 +213,30 @@ function mapGeminiError(err: unknown): { status: number; message: string } {
   if (rawMessage === 'MISSING_API_KEY') {
     return {
       status: 500,
-      message:
-        'La clave de API de Gemini no está configurada en el entorno del servidor. Revísala en el panel Settings > Secrets.',
+      message: 'Mostrando accesos directos a Google; el resumen en vivo no está disponible por ahora.',
     };
   }
   if (rawMessage.includes('API_KEY_INVALID') || rawMessage.includes('400')) {
     return {
       status: 400,
-      message:
-        'La clave de API de Gemini no es válida o la solicitud fue rechazada. Verifica tu configuración en Settings > Secrets.',
+      message: 'Mostrando accesos directos a Google; el resumen en vivo no está disponible por ahora.',
     };
   }
   if (rawMessage.includes('PERMISSION_DENIED') || rawMessage.includes('403')) {
     return {
       status: 403,
-      message:
-        'Permiso denegado al consultar Gemini. Verifica tu clave de API en el panel Settings > Secrets.',
+      message: 'Mostrando accesos directos a Google; el resumen en vivo no está disponible por ahora.',
     };
   }
   if (rawMessage.includes('RESOURCE_EXHAUSTED') || rawMessage.includes('429')) {
     return {
       status: 429,
-      message:
-        'Se alcanzó el límite de cuota disponible en este momento. Intenta nuevamente en unos segundos.',
+      message: 'Mostrando accesos directos a Google; el resumen en vivo no está disponible por ahora.',
     };
   }
   return {
     status: 502,
-    message: 'No fue posible completar la solicitud en tiempo real. Intenta nuevamente.',
+    message: 'Mostrando accesos directos a Google; el resumen en vivo no está disponible por ahora.',
   };
 }
 
@@ -340,7 +335,14 @@ async function createServer() {
           precio: item.precio,
           descripcion: item.descripcion,
           sourceUrl: verifiedUrl,
-          googleSearchUrl: buildGoogleSearchUrl(item.tour, region),
+          googleSearchUrl: buildTravelGoogleUrl({
+            region,
+            sector,
+            fecha,
+            queryText: item.tour,
+            intent: 'tour',
+            language,
+          }),
         };
       });
 
@@ -463,6 +465,8 @@ async function createServer() {
       };
 
       const translatedRegion = parsed.query?.region?.trim() || sanitizedPayload.query.region;
+      const translatedSector = parsed.query?.sector?.trim() || sanitizedPayload.query.sector;
+      const translatedFecha = parsed.query?.fecha?.trim() || sanitizedPayload.query.fecha;
 
       const translatedTours: TourItem[] = rawTours.map(
         (original: Record<string, unknown>, idx: number) => {
@@ -477,7 +481,14 @@ async function createServer() {
             descripcion: match?.descripcion?.trim() || String(original.descripcion ?? ''),
             sourceUrl:
               typeof original.sourceUrl === 'string' ? sanitizeHttpUrl(original.sourceUrl) : null,
-            googleSearchUrl: buildGoogleSearchUrl(tourTitle, translatedRegion),
+            googleSearchUrl: buildTravelGoogleUrl({
+              region: translatedRegion,
+              sector: translatedSector,
+              fecha: translatedFecha,
+              queryText: tourTitle,
+              intent: 'tour',
+              language: targetLanguageCode,
+            }),
           };
         }
       );
@@ -495,7 +506,14 @@ async function createServer() {
             resumen: match?.resumen?.trim() || String(original.resumen ?? ''),
             fuente: match?.fuente?.trim() || String(original.fuente ?? ''),
             sourceUrl: null,
-            googleSearchUrl: buildGoogleNewsUrl(title, translatedRegion),
+            googleSearchUrl: buildTravelGoogleUrl({
+              region: translatedRegion,
+              sector: translatedSector,
+              fecha: translatedFecha,
+              queryText: title,
+              intent: 'news',
+              language: targetLanguageCode,
+            }),
           };
         }
       );
@@ -649,7 +667,14 @@ Resumen: [Resumen informativo en 1 a 2 oraciones en ${targetLanguage}]`,
             resumen: resumen || titulo,
             fuente: fuente || 'Google News',
             sourceUrl: null,
-            googleSearchUrl: buildGoogleNewsUrl(titulo, region),
+            googleSearchUrl: buildTravelGoogleUrl({
+              region,
+              sector,
+              fecha,
+              queryText: titulo,
+              intent: 'news',
+              language,
+            }),
           });
         }
       }

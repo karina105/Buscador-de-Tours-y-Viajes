@@ -309,7 +309,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-white text-[#0D0D0D] flex flex-col">
+    <div className="min-h-screen bg-[#F7F6F2] text-[#171C19] flex flex-col">
       <Header
         language={language}
         isTranslating={isTranslating}
@@ -321,6 +321,8 @@ export default function App() {
         region={region}
         sector={sector}
         fecha={fecha}
+        language={language}
+        hasSearched={hasSearched}
         isLoading={isLoading}
         t={t}
         onRegionChange={setRegion}
@@ -340,6 +342,7 @@ export default function App() {
           onTogglePlaySlides={() => setIsPlayingSlides((p) => !p)}
           tours={activeTours}
           news={activeNews}
+          language={language}
           isLoading={isLoading}
           isLoadingNews={isLoadingNews}
           isTranslating={isTranslating}
@@ -352,9 +355,9 @@ export default function App() {
         />
       </div>
 
-      <footer className="w-full bg-white border-t border-[#E5E5E5]">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#555555]">
-          <span>Explora &amp; Viaja</span>
+      <footer className="w-full bg-[#F7F6F2] border-t border-[#E6E3DB]">
+        <div className="max-w-[1140px] mx-auto px-4 sm:px-6 py-5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-[#4A554F]">
+          <span className="font-serif text-[14px] text-[#171C19]">Explora &amp; Viaja</span>
           <span>
             {currentLocalizedSnapshot
               ? `${currentLocalizedSnapshot.query.region} · ${currentLocalizedSnapshot.query.sector} · ${currentLocalizedSnapshot.query.fecha}`
