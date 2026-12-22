@@ -29,6 +29,7 @@ interface EditorialPreviewProps {
   t: UiDictionary;
   hasSearched: boolean;
   onRetry: () => void;
+  onRetryNews: () => void;
 }
 
 const QUIET_FALLBACK_NOTE: Record<LanguageCode, string> = {
@@ -290,6 +291,7 @@ export function EditorialPreview({
   t,
   hasSearched,
   onRetry,
+  onRetryNews,
 }: EditorialPreviewProps) {
   // Show photos, tours, and news ONLY after the visitor clicks "Buscar tours"
   if (!hasSearched) {
@@ -555,12 +557,13 @@ export function EditorialPreview({
               </h2>
             </div>
 
-            {isLoadingNews ? (
-              <div className="inline-flex items-center gap-1.5 text-[13px] text-[#4A554F]">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1B4332] shrink-0" aria-hidden="true" />
-                <span>{t.newsLoadingText}</span>
-              </div>
-            ) : (
+            <div className="flex items-center gap-4 shrink-0">
+              {isLoadingNews && (
+                <div className="inline-flex items-center gap-1.5 text-[12px] text-[#4A554F]">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#1B4332] shrink-0" aria-hidden="true" />
+                  <span>{t.newsLoadingText}</span>
+                </div>
+              )}
               <a
                 href={destinationNewsGoogleUrl}
                 target="_blank"
@@ -570,25 +573,10 @@ export function EditorialPreview({
                 <span>{t.newsViewOnGoogle}</span>
                 <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               </a>
-            )}
+            </div>
           </div>
 
-          {isLoadingNews ? (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {[0, 1, 2].map((idx) => (
-                <div key={idx} className="editorial-card p-6 flex flex-col h-full">
-                  <div className="animate-pulse flex-1">
-                    <div className="h-3 w-32 bg-[#ECEAE3] rounded mb-3" />
-                    <div className="h-6 w-5/6 bg-[#ECEAE3] rounded mb-2" />
-                    <div className="h-6 w-2/3 bg-[#ECEAE3] rounded mb-4" />
-                    <div className="h-4 w-full bg-[#ECEAE3] rounded mb-2" />
-                    <div className="h-4 w-4/5 bg-[#ECEAE3] rounded mb-6" />
-                  </div>
-                  <div className="h-10 w-36 bg-[#ECEAE3] rounded-[10px]" />
-                </div>
-              ))}
-            </div>
-          ) : news.length > 0 ? (
+          {news.length > 0 ? (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
               {news.map((item) => {
                 const googleUrl = buildFilteredGoogleUrl(
@@ -639,10 +627,18 @@ export function EditorialPreview({
             </div>
           ) : (
             <div className="space-y-4">
-              {newsError && !error && (
-                <p className="px-1 text-[13px] text-[#4A554F]">
-                  {QUIET_FALLBACK_NOTE[language] ?? QUIET_FALLBACK_NOTE.es}
-                </p>
+              {newsError && (
+                <div className="px-1 flex flex-wrap items-center justify-between gap-2 text-[13px] text-[#4A554F]">
+                  <span>{QUIET_FALLBACK_NOTE[language] ?? QUIET_FALLBACK_NOTE.es}</span>
+                  <button
+                    type="button"
+                    onClick={onRetryNews}
+                    className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-[#1B4332] hover:underline shrink-0"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{t.retry}</span>
+                  </button>
+                </div>
               )}
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-5">

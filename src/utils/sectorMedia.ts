@@ -203,25 +203,48 @@ function normalizeText(value: string): string {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
-export function matchSectorPreset(sectorInput: string, regionInput = ''): SectorPreset {
-  const combined = normalizeText(`${sectorInput} ${regionInput}`);
+export function findMatchingSectorPreset(sectorInput: string): SectorPreset | null {
+  const normInput = normalizeText(sectorInput).trim();
+  if (!normInput) return null;
 
   for (const preset of SECTOR_PRESETS) {
-    if (normalizeText(preset.label) === normalizeText(sectorInput)) {
+    if (normalizeText(preset.label) === normInput) {
       return preset;
     }
   }
 
-  let bestPreset = SECTOR_PRESETS[0];
+  let bestPreset: SectorPreset | null = null;
   let bestScore = 0;
 
   for (const preset of SECTOR_PRESETS) {
     let score = 0;
     for (const kw of preset.keywords) {
       const normalizedKw = normalizeText(kw);
-      if (normalizeText(sectorInput).includes(normalizedKw)) {
+      if (normInput.includes(normalizedKw)) {
         score += 3;
-      } else if (combined.includes(normalizedKw)) {
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestPreset = preset;
+    }
+  }
+
+  return bestPreset;
+}
+
+export function matchSectorPreset(sectorInput: string, regionInput = ''): SectorPreset {
+  const strict = findMatchingSectorPreset(sectorInput);
+  if (strict) return strict;
+
+  const combined = normalizeText(`${sectorInput} ${regionInput}`);
+  let bestPreset = SECTOR_PRESETS[0];
+  let bestScore = 0;
+
+  for (const preset of SECTOR_PRESETS) {
+    let score = 0;
+    for (const kw of preset.keywords) {
+      if (combined.includes(normalizeText(kw))) {
         score += 1;
       }
     }

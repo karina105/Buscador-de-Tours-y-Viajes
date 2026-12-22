@@ -210,6 +210,12 @@ Asegúrate de responder únicamente con Item 1, Item 2 e Item 3 siguiendo la est
 
 function mapGeminiError(err: unknown): { status: number; message: string } {
   const rawMessage = err instanceof Error ? err.message : String(err);
+  if (rawMessage === 'NEWS_TIMEOUT') {
+    return {
+      status: 504,
+      message: 'Mostrando accesos directos a Google; el resumen en vivo no está disponible por ahora.',
+    };
+  }
   if (rawMessage === 'MISSING_API_KEY') {
     return {
       status: 500,
@@ -238,6 +244,45 @@ function mapGeminiError(err: unknown): { status: number; message: string } {
     status: 502,
     message: 'Mostrando accesos directos a Google; el resumen en vivo no está disponible por ahora.',
   };
+}
+
+interface CachedNewsEntry {
+  query: { region: string; sector: string; fecha: string };
+  news: NewsItem[];
+  citations: SourceCitation[];
+  timestamp: number;
+}
+
+const newsCache = new Map<string, CachedNewsEntry>();
+const MAX_NEWS_CACHE_ITEMS = 60;
+const NEWS_CACHE_TTL_MS = 1000 * 60 * 15; // 15 minutes
+const NEWS_TIMEOUT_MS = 6500;
+
+function makeNewsCacheKey(region: string, sector: string, fecha: string, language: string): string {
+  const norm = (s: string) =>
+    s
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  return `${norm(region)}|${norm(sector)}|${norm(fecha)}|${norm(language)}`;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, errorCode: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(errorCode)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
 }
 
 async function createServer() {
@@ -558,9 +603,24 @@ async function createServer() {
       return;
     }
 
+    const forceRefresh = req.body?.forceRefresh === true;
+    const cacheKey = makeNewsCacheKey(region, sector, fecha, language);
+    if (!forceRefresh) {
+      const cached = newsCache.get(cacheKey);
+      if (cached && Date.now() - cached.timestamp < NEWS_CACHE_TTL_MS && cached.news.length > 0) {
+        res.json({
+          query: cached.query,
+          news: cached.news,
+          citations: cached.citations,
+          cached: true,
+        });
+        return;
+      }
+    }
+
     try {
       const ai = getGeminiClient();
-      const interaction = await ai.interactions.create({
+      const interactionPromise = ai.interactions.create({
         model: 'gemini-helium',
         system_instruction: `Eres un editor de noticias de viajes y turismo con búsqueda en tiempo real.
 Encuentra EXACTAMENTE 3 noticias, novedades o actualizaciones reales y recientes sobre destinos turísticos, aperturas, eventos, temporadas o recomendaciones de tours en la región y sector indicados.
@@ -601,6 +661,9 @@ Resumen: [Resumen informativo en 1 a 2 oraciones en ${targetLanguage}]`,
         tools: [{ type: 'google_search' }],
         store: false,
       });
+      // Prevent unhandled rejections if the short timeout wins the race
+      interactionPromise.catch(() => {});
+      const interaction = await withTimeout(interactionPromise, NEWS_TIMEOUT_MS, 'NEWS_TIMEOUT');
 
       const citationsMap = new Map<string, SourceCitation>();
       for (const step of interaction.steps ?? []) {
@@ -684,6 +747,19 @@ Resumen: [Resumen informativo en 1 a 2 oraciones en ${targetLanguage}]`,
         index: idx + 1,
         label: `${String(idx + 1).padStart(2, '0')} / ${String(arr.length).padStart(2, '0')}`,
       }));
+
+      if (finalNews.length > 0) {
+        if (newsCache.size >= MAX_NEWS_CACHE_ITEMS) {
+          const oldestKey = newsCache.keys().next().value;
+          if (oldestKey) newsCache.delete(oldestKey);
+        }
+        newsCache.set(cacheKey, {
+          query: { region, sector, fecha },
+          news: finalNews,
+          citations,
+          timestamp: Date.now(),
+        });
+      }
 
       res.json({
         query: { region, sector, fecha },

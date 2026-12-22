@@ -15,7 +15,7 @@ import type {
   SearchToursResponse,
   TourItem,
 } from './types/travel.ts';
-import { matchSectorPreset, SECTOR_PRESETS } from './utils/sectorMedia.ts';
+import { findMatchingSectorPreset, SECTOR_PRESETS } from './utils/sectorMedia.ts';
 
 interface LocalizedContentSnapshot {
   query: SearchQuery;
@@ -34,6 +34,7 @@ export default function App() {
   const [hasSearched, setHasSearched] = useState(false);
 
   const [realPhotos, setRealPhotos] = useState<DestinationPhoto[]>([]);
+  const [searchedSector, setSearchedSector] = useState('');
   const [isLoadingPhotos, setIsLoadingPhotos] = useState(false);
   const photoRequestIdRef = useRef(0);
 
@@ -45,7 +46,15 @@ export default function App() {
   const [isLoadingNews, setIsLoadingNews] = useState(false);
   const [newsError, setNewsError] = useState<string | null>(null);
   const newsRequestIdRef = useRef(0);
+  const newsAbortRef = useRef<AbortController | null>(null);
+  const newsCacheRef = useRef<Map<string, { items: NewsItem[]; timestamp: number }>>(new Map());
   const baseNewsRef = useRef<NewsItem[]>([]);
+  const lastNewsQueryRef = useRef<{
+    region: string;
+    sector: string;
+    fecha: string;
+    lang: LanguageCode;
+  } | null>(null);
 
   const [translatedCache, setTranslatedCache] = useState<
     Partial<Record<LanguageCode, LocalizedContentSnapshot>>
@@ -99,26 +108,18 @@ export default function App() {
     []
   );
 
-  // Sync fallback preset when sector changes before real photos are loaded
+  const activeSectorPreset = useMemo(
+    () => findMatchingSectorPreset(searchedSector),
+    [searchedSector]
+  );
+
+  // Reset slide index whenever fallback preset changes
   useEffect(() => {
     if (realPhotos.length > 0) return;
-    if (!sector.trim() && !region.trim()) return;
-    const matched = matchSectorPreset(sector, region);
-    const idx = SECTOR_PRESETS.findIndex((p) => p.id === matched.id);
-    if (idx >= 0) {
-      setActiveSlideIndex(idx);
-    }
-  }, [sector, region, realPhotos.length]);
+    setActiveSlideIndex(0);
+  }, [activeSectorPreset?.id, realPhotos.length]);
 
   const slides: HeroSlide[] = useMemo(() => {
-    const presetSlides: HeroSlide[] = SECTOR_PRESETS.map((preset) => ({
-      id: preset.id,
-      imageUrl: preset.imageUrl,
-      label: t.sectors[preset.id]?.label ?? preset.label,
-      caption: t.sectors[preset.id]?.caption ?? preset.caption,
-      isRealPhoto: false,
-    }));
-
     const destinationSlides: HeroSlide[] = realPhotos.map((photo) => ({
       id: photo.id,
       imageUrl: photo.imageUrl,
@@ -129,8 +130,31 @@ export default function App() {
       isRealPhoto: true,
     }));
 
-    return destinationSlides.length > 0 ? destinationSlides : presetSlides;
-  }, [t, realPhotos]);
+    if (destinationSlides.length > 0) {
+      return destinationSlides;
+    }
+
+    // NEVER mix other sectors when a sector is selected: return ONLY that sector's thematic slide
+    if (activeSectorPreset) {
+      return [
+        {
+          id: activeSectorPreset.id,
+          imageUrl: activeSectorPreset.imageUrl,
+          label: t.sectors[activeSectorPreset.id]?.label ?? activeSectorPreset.label,
+          caption: t.sectors[activeSectorPreset.id]?.caption ?? activeSectorPreset.caption,
+          isRealPhoto: false,
+        },
+      ];
+    }
+
+    return SECTOR_PRESETS.map((preset) => ({
+      id: preset.id,
+      imageUrl: preset.imageUrl,
+      label: t.sectors[preset.id]?.label ?? preset.label,
+      caption: t.sectors[preset.id]?.caption ?? preset.caption,
+      isRealPhoto: false,
+    }));
+  }, [t, realPhotos, activeSectorPreset]);
 
   const currentLocalizedSnapshot: LocalizedContentSnapshot | null = useMemo(() => {
     if (!baseResult) return null;
@@ -202,13 +226,65 @@ export default function App() {
     }
   };
 
-  const runNewsSearch = async (
+  const makeNewsCacheKey = (
     cleanRegion: string,
     cleanSector: string,
     cleanFecha: string,
     lang: LanguageCode
   ) => {
+    const norm = (s: string) =>
+      s
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    return `${norm(cleanRegion)}|${norm(cleanSector)}|${norm(cleanFecha)}|${lang}`;
+  };
+
+  const runNewsSearch = async (
+    cleanRegion: string,
+    cleanSector: string,
+    cleanFecha: string,
+    lang: LanguageCode,
+    forceRefresh = false
+  ) => {
+    lastNewsQueryRef.current = {
+      region: cleanRegion,
+      sector: cleanSector,
+      fecha: cleanFecha,
+      lang,
+    };
+
+    // Cancel any slower prior news request immediately
+    newsAbortRef.current?.abort();
     const reqId = ++newsRequestIdRef.current;
+    const cacheKey = makeNewsCacheKey(cleanRegion, cleanSector, cleanFecha, lang);
+    const NEWS_CLIENT_TTL_MS = 1000 * 60 * 15;
+
+    if (!forceRefresh) {
+      const cached = newsCacheRef.current.get(cacheKey);
+      if (cached && Date.now() - cached.timestamp < NEWS_CLIENT_TTL_MS && cached.items.length > 0) {
+        setNewsError(null);
+        setIsLoadingNews(false);
+        baseNewsRef.current = cached.items;
+        setBaseNews(cached.items);
+        setTranslatedCache((prev) => {
+          const existing = prev[lang];
+          if (!existing) return prev;
+          return {
+            ...prev,
+            [lang]: { ...existing, news: cached.items },
+          };
+        });
+        return;
+      }
+    }
+
+    const controller = new AbortController();
+    newsAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 7500);
+
     setIsLoadingNews(true);
     setNewsError(null);
     baseNewsRef.current = [];
@@ -218,11 +294,13 @@ export default function App() {
       const res = await fetch('/api/destination-news', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           region: cleanRegion,
           sector: cleanSector,
           fecha: cleanFecha,
           language: lang,
+          forceRefresh,
         }),
       });
       const data = (await res.json()) as Partial<DestinationNewsResponse> & { error?: string };
@@ -232,6 +310,9 @@ export default function App() {
       }
 
       const items = Array.isArray(data.news) ? data.news : [];
+      if (items.length > 0) {
+        newsCacheRef.current.set(cacheKey, { items, timestamp: Date.now() });
+      }
       baseNewsRef.current = items;
       setBaseNews(items);
       setTranslatedCache((prev) => {
@@ -244,12 +325,34 @@ export default function App() {
       });
     } catch (err) {
       if (reqId !== newsRequestIdRef.current) return;
-      setNewsError(err instanceof Error ? err.message : TRANSLATIONS[lang].newsErrorText);
+      setNewsError(
+        err instanceof Error && err.name !== 'AbortError'
+          ? err.message
+          : TRANSLATIONS[lang].newsErrorText
+      );
     } finally {
+      window.clearTimeout(timeoutId);
       if (reqId === newsRequestIdRef.current) {
         setIsLoadingNews(false);
       }
     }
+  };
+
+  const retryNews = () => {
+    const last = lastNewsQueryRef.current;
+    if (last) {
+      void runNewsSearch(last.region, last.sector, last.fecha, language, true);
+      return;
+    }
+    const cleanRegion = region.trim();
+    if (!cleanRegion) return;
+    void runNewsSearch(
+      cleanRegion,
+      sector.trim() || t.optionalSectorFallback,
+      fecha.trim() || t.optionalDateFallback,
+      language,
+      true
+    );
   };
 
   const runSearch = async () => {
@@ -263,6 +366,9 @@ export default function App() {
     }
 
     setHasSearched(true);
+    setSearchedSector(sector.trim());
+    setRealPhotos([]);
+    setActiveSlideIndex(0);
     setIsLoading(true);
     setError(null);
     setTranslationError(null);
@@ -353,6 +459,7 @@ export default function App() {
           hasSearched={hasSearched}
           t={t}
           onRetry={() => void runSearch()}
+          onRetryNews={retryNews}
         />
       </div>
 

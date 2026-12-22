@@ -50,6 +50,11 @@ export function HeroCarousel({
 
   // Single-line short credit: "Lugar, Estado/Provincia, País · Fuente: [Nombre]" only when verified attribution is required
   const shortCredit = currentSlide?.label?.trim() || fallbackTitle;
+  const cleanCaption = currentSlide?.caption?.trim();
+  const activeAltText =
+    cleanCaption && cleanCaption !== shortCredit
+      ? `${shortCredit} — ${cleanCaption}`
+      : shortCredit;
   const cleanSourceName = currentSlide?.sourceName?.trim();
   const footerCredit = cleanSourceName
     ? `${shortCredit} · ${t.photoSourceLabel}: ${cleanSourceName}`
@@ -77,7 +82,7 @@ export function HeroCarousel({
               {!isFailed ? (
                 <img
                   src={slide.imageUrl}
-                  alt={isActive ? shortCredit : ''}
+                  alt={isActive ? activeAltText : ''}
                   referrerPolicy="no-referrer"
                   onError={() =>
                     setFailedUrls((prev) => ({ ...prev, [slide.imageUrl]: true }))

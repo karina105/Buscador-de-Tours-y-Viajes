@@ -153,6 +153,8 @@ interface SectorSearchProfile {
   id: string;
   detectRegex: RegExp;
   commonsQueries: string[];
+  globalFallbackQueries: string[];
+  sectorLabels: Record<string, string>;
   mustMatchRegex: RegExp;
   antiMatchRegex?: RegExp;
 }
@@ -162,43 +164,97 @@ const SECTOR_PROFILES: SectorSearchProfile[] = [
     id: 'playa',
     detectRegex: /\b(playa|costa|mar|isla|bahia|oceano|caribe|snorkel|buceo|beach|coast|coastal|ocean|island|bay|cove|praia|plage|cote|spiaggia|mare|strand|kuste|litoral|cala)\b/i,
     commonsQueries: ['beach', 'playa', 'coast'],
+    globalFallbackQueries: ['beach bay', 'coastline'],
+    sectorLabels: {
+      es: 'Playa y Costa',
+      en: 'Beach & Coast',
+      pt: 'Praia e Costa',
+      fr: 'Plage & Côte',
+      it: 'Mare e Costa',
+      de: 'Strand & Küste',
+    },
     mustMatchRegex: /\b(beach|beaches|playa|playas|praia|plage|spiaggia|strand|coast|coastal|costa|litoral|shore|shoreline|seaside|bay|bahia|baia|cove|cala|ocean|oceano|sea|mar|island|isla|ilha|surf|sand|arena|copacabana|ipanema|lagoon|turquoise|reef|arrecife|cliff|acantilado)\b/i,
-    antiMatchRegex: /\b(catedral|cathedral|church|iglesia|museum|museo|plaza de armas|castle|castillo|vineyard|vinedo|winery|bodega|restaurant|restaurante|market|mercado|turtle|tortuga|train|tren|station|estacion)\b/i,
+    antiMatchRegex: /\b(bird|birds|ave|aves|campylorhynchus|wren|pelican|gull|parrot|wildlife|fauna|animal|monkey|mono|hotel|resort|lobby|bedroom|room|interior|night|edited|catedral|cathedral|church|iglesia|museum|museo|plaza de armas|castle|castillo|vineyard|vinedo|winery|bodega|restaurant|restaurante|market|mercado|turtle|tortuga|train|tren|station|estacion|food|comida|dish|plato|forest|bosque|jungle|selva|rainforest|waterfall|cascada|glacier|glaciar|snow|nieve)\b/i,
   },
   {
     id: 'montana',
     detectRegex: /\b(montana|montaña|andes|alpes|cordillera|volcan|glaciar|trekking|senderismo|cumbre|nevado|sierra|valle|mountain|mountains|alpine|peak|summit|montanha|montagne|montagna|berge|gebirge)\b/i,
-    commonsQueries: ['mountain', 'mountains', 'montana'],
-    mustMatchRegex: /\b(mountain|mountains|montana|montanas|montanha|montagne|montagna|berge|gebirge|peak|peaks|pico|summit|cumbre|andes|alps|alpes|alpine|cordillera|sierra|ridge|valley|valle|volcan|volcano|volcán|glacier|glaciar|snow|nieve|cerro|nevado|hiking|trekking|trek|sacsayhuaman|machu picchu|rainbow mountain|colores|mirador|huayna|fitz roy|torres del paine|sugarloaf|pao de acucar)\b/i,
-    antiMatchRegex: /\b(beach|playa|praia|plage|spiaggia|strand|surf|coral|reef|museum|museo|restaurant|restaurante|food|comida|market|mercado|hotel)\b/i,
+    commonsQueries: ['mountain', 'cordillera', 'alpine'],
+    globalFallbackQueries: ['alpine mountain', 'mountain peak'],
+    sectorLabels: {
+      es: 'Montaña',
+      en: 'Mountain',
+      pt: 'Montanha',
+      fr: 'Montagne',
+      it: 'Montagna',
+      de: 'Berge',
+    },
+    mustMatchRegex: /\b(mountain|mountains|montana|montanas|montanha|montagne|montagna|berge|gebirge|peak|peaks|pico|summit|cumbre|andes|alps|alpes|alpine|cordillera|sierra|ridge|valley|valle|volcan|volcano|volcán|glacier|glaciar|snow|nieve|cerro|nevado|hiking|trekking|trek|trail|sendero|machu picchu|rainbow mountain|mirador|huayna|fitz roy|torres del paine|sugarloaf|pao de acucar)\b/i,
+    antiMatchRegex: /\b(beach|playa|praia|plage|spiaggia|strand|surf|coral|reef|museum|museo|restaurant|restaurante|food|comida|dish|plato|market|mercado|hotel|desert|desierto|dunes|dunas|cathedral|catedral|church|iglesia|vineyard|vinedo|winery|jungle|selva|rainforest)\b/i,
   },
   {
     id: 'cultura',
     detectRegex: /\b(cultura|historia|historico|ciudad|urbano|arquitectura|museo|patrimonio|colonial|arqueologia|arte|pueblo|culture|history|heritage|museum|architecture|historic|histoire|storia|kultur|geschichte)\b/i,
-    commonsQueries: ['cathedral', 'historic', 'architecture'],
-    mustMatchRegex: /\b(cathedral|catedral|church|iglesia|basilica|temple|templo|shrine|pagoda|castle|castillo|palace|palacio|plaza|square|historic|historical|old town|colonial|architecture|arquitectura|ruins|ruinas|archaeological|arqueologic|monument|monumento|museum|museo|bridge|puente|notre dame|colosseum|louvre|acropolis|forum|fort|fortaleza|centro historico|calle|street)\b/i,
-    antiMatchRegex: /\b(beach|playa|surf|turtle|tortuga|shark|tiburon|coral|recipe|receta|salad|ensalada)\b/i,
+    commonsQueries: ['historic plaza', 'cathedral', 'architecture'],
+    globalFallbackQueries: ['historic architecture', 'old town square'],
+    sectorLabels: {
+      es: 'Cultura e Historia',
+      en: 'Culture & History',
+      pt: 'Cultura e História',
+      fr: 'Culture & Histoire',
+      it: 'Cultura e Storia',
+      de: 'Kultur & Geschichte',
+    },
+    mustMatchRegex: /\b(cathedral|catedral|church|iglesia|basilica|temple|templo|shrine|pagoda|castle|castillo|palace|palacio|plaza|square|historic|historical|old town|colonial|architecture|arquitectura|ruins|ruinas|archaeological|arqueologic|monument|monumento|museum|museo|bridge|puente|notre dame|colosseum|louvre|acropolis|forum|fort|fortaleza|centro historico)\b/i,
+    antiMatchRegex: /\b(beach|playa|surf|turtle|tortuga|shark|tiburon|coral|recipe|receta|salad|ensalada|food|comida|dish|plato|vineyard|vinedo|winery|jungle|selva|rainforest|waterfall|cascada|desert|desierto|dunas|dunes|glacier|glaciar|bird|ave|wildlife|fauna)\b/i,
   },
   {
     id: 'gastronomia',
     detectRegex: /\b(gastronomia|vino|vinedo|bodega|culinario|cocina|comida|cafe|cata|mercado|enoturismo|sabores|gastronomy|food|wine|vineyard|winery|cuisine|gastronomie|vin|wein|vinho)\b/i,
-    commonsQueries: ['vineyard', 'winery', 'food market', 'restaurant'],
-    mustMatchRegex: /\b(vineyard|vineyards|vinedo|vinedos|winery|bodega|cantina|wine|vino|vinho|wein|restaurant|restaurante|trattoria|osteria|cafe|bistro|terrace|terraza|harvest|cosecha|grape|uva|olive|olivo|market|mercado|cuisine|cocina|culinary|food|comida|cheese|queso|bread|pan|pasta|taco|mole|pastry|chianti|montalcino|val d orcia)\b/i,
-    antiMatchRegex: /\b(cemetery|airport|subway|highway|battle|war|raw fish|dead fish|fishmonger|fish market|pescaderia|peixaria|fish stall|herring|sardine|salmon fillet|butcher|carniceria|slaughter|carcass|raw meat|supermarket|grocery|vending|packaging|canned|label|logo|factory|warehouse|trash|dump)\b/i,
+    commonsQueries: ['food', 'market', 'vineyard'],
+    globalFallbackQueries: ['vineyard wine', 'food market'],
+    sectorLabels: {
+      es: 'Gastronomía',
+      en: 'Gastronomy',
+      pt: 'Gastronomia',
+      fr: 'Gastronomie',
+      it: 'Gastronomia',
+      de: 'Gastronomie',
+    },
+    mustMatchRegex: /\b(vineyard|vineyards|vinedo|vinedos|winery|bodega|cantina|wine|vino|vinho|wein|restaurant|restaurante|trattoria|osteria|cafe|bistro|harvest|cosecha|grape|uva|market|mercado|cuisine|cocina|culinary|culinario|food|comida|dish|plato|meal|cheese|queso|bread|pan|pasta|taco|mole|pastry|bakery|panaderia|tapas|paella|ceviche|empanada|asado|ramen|sushi|gelato|gastronomy|gastronomia|chef|kitchen)\b/i,
+    antiMatchRegex: /\b(forest|bosque|jungle|selva|rainforest|waterfall|cascada|glacier|glaciar|summit|cumbre|peak|beach|playa|coral|reef|bird|birds|ave|aves|wildlife|fauna|monkey|mono|snake|lizard|frog|butterfly|cemetery|airport|subway|highway|battle|war|raw fish|dead fish|fishmonger|fish market|pescaderia|peixaria|fish stall|herring|sardine|salmon fillet|butcher|carniceria|slaughter|carcass|raw meat|supermarket|grocery|vending|packaging|canned|label|logo|factory|warehouse|trash|dump|cathedral|catedral|church|iglesia|castle|castillo|desert|desierto|dunes|dunas|flea|vintage|antique|street|alley|delivery|motorcycle|truck|scooter|van|bus)\b/i,
   },
   {
     id: 'aventura',
     detectRegex: /\b(aventura|desierto|canon|dunas|safari|escalada|4x4|rafting|deporte|extremo|altiplano|salar|ruta|exploracion|adventure|desert|canyon|dunes|deserto|aventure|avventura|abenteuer|wuste)\b/i,
-    commonsQueries: ['canyon', 'desert', 'hiking'],
-    mustMatchRegex: /\b(desert|desierto|deserto|wuste|canyon|canon|dunes|dunas|rafting|kayak|climbing|escalada|hiking|trekking|trail|sendero|expedition|altiplano|salar|rock formation|sandstone|atacama|gorge|desfiladero|rapids|rapidos|ridge|cliff|acantilado|zip|paragliding|safari)\b/i,
-    antiMatchRegex: /\b(cathedral|catedral|church|iglesia|museum|museo|indoor|restaurant|restaurante)\b/i,
+    commonsQueries: ['desert dunes', 'canyon', 'rafting'],
+    globalFallbackQueries: ['desert dunes', 'canyon landscape'],
+    sectorLabels: {
+      es: 'Aventura y Desierto',
+      en: 'Adventure & Desert',
+      pt: 'Aventura e Deserto',
+      fr: 'Aventure & Désert',
+      it: 'Avventura e Deserto',
+      de: 'Abenteuer & Wüste',
+    },
+    mustMatchRegex: /\b(desert|desierto|deserto|wuste|canyon|canon|dunes|dunas|rafting|kayak|climbing|escalada|expedition|altiplano|salar|rock formation|sandstone|atacama|gorge|desfiladero|rapids|rapidos|oasis|safari)\b/i,
+    antiMatchRegex: /\b(cathedral|catedral|church|iglesia|museum|museo|indoor|restaurant|restaurante|food|comida|dish|plato|vineyard|vinedo|winery|beach|playa|rainforest|selva|jungle|waterfall|cascada|glacier|snow|nieve|bird|ave|parking|highway|street|roadtrip)\b/i,
   },
   {
     id: 'naturaleza',
     detectRegex: /\b(naturaleza|selva|bosque|jungla|fauna|flora|parque|ecoturismo|rio|cascada|catarata|reserva|aves|manglar|amazonas|nuboso|nature|forest|jungle|national park|waterfall|river|natureza|foret|natura|foresta|natur|wald)\b/i,
-    commonsQueries: ['national park', 'forest', 'waterfall'],
-    mustMatchRegex: /\b(nature|naturaleza|natureza|forest|bosque|floresta|foret|wald|jungle|selva|rainforest|cloud forest|national park|parque nacional|waterfall|waterfalls|cascada|catarata|river|rio|lake|lago|laguna|wetland|mangrove|manglar|reserve|reserva|wildlife|fauna|flora|canopy|moss|valley|valle|meadow|lagoon|laguna|fjords?|glacier|glaciar)\b/i,
-    antiMatchRegex: /\b(cathedral|catedral|church|iglesia|skyscraper|rascacielos|subway|metro|traffic|mall|shopping)\b/i,
+    commonsQueries: ['rainforest', 'national park', 'waterfall'],
+    globalFallbackQueries: ['rainforest river', 'waterfall forest'],
+    sectorLabels: {
+      es: 'Naturaleza y Selva',
+      en: 'Nature & Forest',
+      pt: 'Natureza e Selva',
+      fr: 'Nature & Forêt',
+      it: 'Natura e Foresta',
+      de: 'Natur & Wald',
+    },
+    mustMatchRegex: /\b(nature|naturaleza|natureza|forest|bosque|floresta|foret|wald|jungle|selva|rainforest|cloud forest|national park|parque nacional|waterfall|waterfalls|cascada|catarata|river|rio|lake|lago|laguna|wetland|mangrove|manglar|reserve|reserva|wildlife|fauna|flora|canopy|moss|meadow|lagoon|laguna|fjords?)\b/i,
+    antiMatchRegex: /\b(cathedral|catedral|church|iglesia|skyscraper|rascacielos|subway|metro|traffic|mall|shopping|food|comida|dish|plato|restaurant|restaurante|vineyard|vinedo|winery|market|mercado|beach|playa|surf|desert|desierto|dunas|dunes|wine|vino|kitchen|cocina)\b/i,
   },
 ];
 
@@ -368,7 +424,11 @@ function normalizeToken(input: string): string {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
-function extractPlaceParts(region: string): { mainPlace: string; country: string | null } {
+function extractPlaceParts(region: string): {
+  mainPlace: string;
+  country: string | null;
+  displayCountry: string | null;
+} {
   const parts = region
     .split(/[,/|–—-]/)
     .map((p) => p.trim())
@@ -377,15 +437,15 @@ function extractPlaceParts(region: string): { mainPlace: string; country: string
   const normMain = normalizeToken(rawMain);
   const mainPlace = PLACE_ALIASES[normMain] ?? rawMain;
   const rawCountry = parts.length > 1 ? parts[parts.length - 1] : null;
-  if (!rawCountry) return { mainPlace, country: null };
+  if (!rawCountry) return { mainPlace, country: null, displayCountry: null };
 
   const normCountry = normalizeToken(rawCountry);
   for (const [esKey, enVal] of Object.entries(COUNTRY_ALIASES)) {
     if (normCountry === esKey || normCountry.startsWith(`${esKey} `)) {
-      return { mainPlace, country: enVal };
+      return { mainPlace, country: enVal, displayCountry: rawCountry };
     }
   }
-  return { mainPlace, country: rawCountry };
+  return { mainPlace, country: rawCountry, displayCountry: rawCountry };
 }
 
 function detectSectorProfile(sector: string): SectorSearchProfile | null {
@@ -423,6 +483,7 @@ interface RawWikiCandidate {
   score: number;
   matchesSector: boolean;
   fromCountryFallback: boolean;
+  fromGlobalSectorFallback?: boolean;
 }
 
 function resolveVerifiedWikimediaSourceName(
@@ -507,7 +568,8 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = 7000): Promise<unkn
 async function searchWikimediaCommons(
   searchQuery: string,
   limit = 22,
-  fromCountryFallback = false
+  fromCountryFallback = false,
+  fromGlobalSectorFallback = false
 ): Promise<Array<Omit<RawWikiCandidate, 'score' | 'matchesSector'>>> {
   const params = new URLSearchParams({
     action: 'query',
@@ -585,6 +647,7 @@ async function searchWikimediaCommons(
       description,
       ...(sourceName ? { sourceName } : {}),
       fromCountryFallback,
+      fromGlobalSectorFallback,
     });
   }
 
@@ -617,8 +680,11 @@ function scoreCandidate(
       matchesSector = true;
     }
 
-    if (profile.antiMatchRegex && profile.antiMatchRegex.test(titleNorm)) {
-      score -= 40;
+    if (
+      profile.antiMatchRegex &&
+      (profile.antiMatchRegex.test(titleNorm) || profile.antiMatchRegex.test(descNorm.slice(0, 260)))
+    ) {
+      score -= 80;
       matchesSector = false;
     }
   } else if (customSectorTokens.length > 0) {
@@ -633,9 +699,11 @@ function scoreCandidate(
     }
   }
 
-  // Prefer exact city/region over country-level fallback
-  if (!candidate.fromCountryFallback) {
-    score += 18;
+  // Prefer exact city/region over country fallback, and country fallback over global sector fallback
+  if (!candidate.fromCountryFallback && !candidate.fromGlobalSectorFallback) {
+    score += 22;
+  } else if (candidate.fromCountryFallback && !candidate.fromGlobalSectorFallback) {
+    score += 10;
   }
 
   // Relevance to destination place name
@@ -674,11 +742,11 @@ function scoreCandidate(
 export async function fetchRealDestinationPhotos(
   region: string,
   sector: string,
-  _language: string
+  language: string
 ): Promise<DestinationPhotoItem[]> {
   const cleanRegion = region.trim();
   const cleanSector = sector.trim();
-  const { mainPlace, country } = extractPlaceParts(cleanRegion);
+  const { mainPlace, country, displayCountry } = extractPlaceParts(cleanRegion);
   const asciiMainPlace = normalizeToken(mainPlace).trim();
   const asciiSector = normalizeToken(cleanSector).trim();
 
@@ -712,7 +780,7 @@ export async function fetchRealDestinationPhotos(
   ];
 
   const primaryResultsArrays = await Promise.all(
-    primaryQueries.map((q) => searchWikimediaCommons(q, 24, false))
+    primaryQueries.map((q) => searchWikimediaCommons(q, 24, false, false))
   );
 
   const allCandidates: Array<Omit<RawWikiCandidate, 'score' | 'matchesSector'>> = [];
@@ -720,9 +788,16 @@ export async function fetchRealDestinationPhotos(
     allCandidates.push(...arr);
   }
 
-  // Deduplicate & score first batch
+  // Deduplicate & score candidates
   const allGeoTokens = Array.from(new Set([...placeTokens, ...countryTokens]));
-  const evaluate = (items: Array<Omit<RawWikiCandidate, 'score' | 'matchesSector'>>) => {
+  const geoTokenRegexes = allGeoTokens
+    .filter((tok) => tok.length >= 3)
+    .map((tok) => new RegExp(`\\b${tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i'));
+
+  const evaluate = (
+    items: Array<Omit<RawWikiCandidate, 'score' | 'matchesSector'>>,
+    allowGlobal: boolean
+  ) => {
     const seen = new Set<string>();
     const out: RawWikiCandidate[] = [];
     for (const item of items) {
@@ -731,10 +806,10 @@ export async function fetchRealDestinationPhotos(
       seen.add(key);
       seen.add(item.url);
 
-      // Strict geographic check: photo must reference the searched place or country
-      if (allGeoTokens.length > 0) {
+      // Strict geographic word-boundary check for Tier 1 & Tier 2; Tier 3 allows other destinations of the SAME sector
+      if (!allowGlobal && !item.fromGlobalSectorFallback && geoTokenRegexes.length > 0) {
         const text = normalizeToken(`${item.title} ${item.description}`);
-        const geoMatch = allGeoTokens.some((tok) => tok.length >= 3 && text.includes(tok));
+        const geoMatch = geoTokenRegexes.some((rx) => rx.test(text));
         if (!geoMatch) continue;
       }
 
@@ -751,42 +826,57 @@ export async function fetchRealDestinationPhotos(
     return out;
   };
 
-  let scored = evaluate(allCandidates);
+  let scored = evaluate(allCandidates, false);
   let sectorStrict = scored.filter((c) => c.matchesSector && c.score > 10);
 
-  // If the specific city has fewer than 4 sector-matching photos (e.g. inland "Cusco" + "Playa"),
-  // expand strictly to country + sector so the photos remain REAL photos of that country AND match the sector!
+  // Tier 2: if city lacks enough strict sector matches, expand to country + SAME sector
   if (sectorStrict.length < 4 && country && normalizeToken(country) !== asciiMainPlace) {
     const countryQueries = sectorTerms.map((term) => `${normalizeToken(country)} ${term}`);
     const countryArrays = await Promise.all(
-      countryQueries.map((q) => searchWikimediaCommons(q, 24, true))
+      countryQueries.map((q) => searchWikimediaCommons(q, 24, true, false))
     );
     for (const arr of countryArrays) {
       allCandidates.push(...arr);
     }
-    scored = evaluate(allCandidates);
+    scored = evaluate(allCandidates, false);
     sectorStrict = scored.filter((c) => c.matchesSector && c.score > 10);
   }
 
-  // Final safety fallback: if still fewer than 1 sector match, add broader place photos
-  if (sectorStrict.length === 0 && scored.length < 3) {
-    const broadPlace = await searchWikimediaCommons(`${disambiguatedPlace} panorama`, 18, false);
-    allCandidates.push(...broadPlace);
-    scored = evaluate(allCandidates);
+  // Tier 3: NEVER mix another sector! If destination + sector still has fewer than 3 verified matches,
+  // pull verified photos of the SAME sector from other destinations.
+  const hasExplicitSector = Boolean(profile || customSectorTokens.length > 0);
+  if (hasExplicitSector && sectorStrict.length < 3) {
+    const globalQueries = profile
+      ? profile.globalFallbackQueries
+      : [customSectorTokens.slice(0, 2).join(' ')];
+    const globalArrays = await Promise.all(
+      globalQueries.map((q) => searchWikimediaCommons(q, 22, true, true))
+    );
+    for (const arr of globalArrays) {
+      allCandidates.push(...arr);
+    }
+    scored = evaluate(allCandidates, true);
     sectorStrict = scored.filter((c) => c.matchesSector && c.score > 10);
   }
 
-  // Strictly prioritize sector-matched results even if only 1–2 matched
-  const finalPool = sectorStrict.length > 0 ? sectorStrict : scored;
+  // When a sector was selected, strictly return ONLY sector-matching photos (empty -> client shows that sector's thematic fallback).
+  // Only allow broad destination fallback when the user left Sector completely empty.
+  const finalPool = hasExplicitSector ? sectorStrict : scored;
   const top = finalPool.slice(0, 6);
 
+  const sectorDisplayLabel = profile
+    ? profile.sectorLabels[language] ?? profile.sectorLabels.es
+    : cleanSector;
+
   return top.map((item, idx) => {
-    const shortCredit = buildShortLocationCredit(
-      item.title,
-      cleanRegion,
-      country,
-      item.fromCountryFallback
-    );
+    const shortCredit = item.fromGlobalSectorFallback
+      ? sectorDisplayLabel
+      : buildShortLocationCredit(
+          item.title,
+          cleanRegion,
+          displayCountry ?? country,
+          item.fromCountryFallback
+        );
     return {
       id: `real-${item.pageid || idx}-${idx}`,
       imageUrl: `/api/image-proxy?url=${encodeURIComponent(item.url)}`,
