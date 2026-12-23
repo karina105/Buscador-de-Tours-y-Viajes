@@ -64,6 +64,11 @@ export default function App() {
 
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const toursRequestIdRef = useRef(0);
+  const toursAbortRef = useRef<AbortController | null>(null);
+  const toursCacheRef = useRef<Map<string, { data: SearchToursResponse; timestamp: number }>>(
+    new Map()
+  );
 
   // Sync <html lang="..."> when switching languages
   useEffect(() => {
@@ -283,7 +288,7 @@ export default function App() {
 
     const controller = new AbortController();
     newsAbortRef.current = controller;
-    const timeoutId = window.setTimeout(() => controller.abort(), 7500);
+    const timeoutId = window.setTimeout(() => controller.abort(), 5500);
 
     setIsLoadingNews(true);
     setNewsError(null);
@@ -309,9 +314,18 @@ export default function App() {
         throw new Error(data.error || TRANSLATIONS[lang].newsErrorText);
       }
 
+      if (data.fallback) {
+        baseNewsRef.current = [];
+        setBaseNews([]);
+        setNewsError(data.message || TRANSLATIONS[lang].newsErrorText);
+        return;
+      }
+
       const items = Array.isArray(data.news) ? data.news : [];
       if (items.length > 0) {
         newsCacheRef.current.set(cacheKey, { items, timestamp: Date.now() });
+      } else {
+        setNewsError(data.message || TRANSLATIONS[lang].newsErrorText);
       }
       baseNewsRef.current = items;
       setBaseNews(items);
@@ -355,7 +369,7 @@ export default function App() {
     );
   };
 
-  const runSearch = async () => {
+  const runSearch = async (forceRefresh = false) => {
     const cleanRegion = region.trim();
     const cleanSector = sector.trim() || t.optionalSectorFallback;
     const cleanFecha = fecha.trim() || t.optionalDateFallback;
@@ -369,44 +383,87 @@ export default function App() {
     setSearchedSector(sector.trim());
     setRealPhotos([]);
     setActiveSlideIndex(0);
-    setIsLoading(true);
     setError(null);
     setTranslationError(null);
 
-    // Fetch real sector-matched photos AND destination news in parallel with live tours
+    // Fetch real sector-matched photos AND destination news in parallel (non-blocking)
     void fetchRealPhotos(cleanRegion, sector.trim(), language);
-    void runNewsSearch(cleanRegion, cleanSector, cleanFecha, language);
+    void runNewsSearch(cleanRegion, cleanSector, cleanFecha, language, forceRefresh);
+
+    const cacheKey = makeNewsCacheKey(cleanRegion, cleanSector, cleanFecha, language);
+    const TOURS_CLIENT_TTL_MS = 1000 * 60 * 15;
+
+    toursAbortRef.current?.abort();
+    const reqId = ++toursRequestIdRef.current;
+
+    if (!forceRefresh) {
+      const cached = toursCacheRef.current.get(cacheKey);
+      if (cached && Date.now() - cached.timestamp < TOURS_CLIENT_TTL_MS && cached.data.tours.length > 0) {
+        setBaseResult(cached.data);
+        setTranslatedCache({
+          [language]: {
+            query: cached.data.query,
+            tours: cached.data.tours,
+            news: baseNewsRef.current,
+          },
+        });
+        setIsLoading(false);
+        return;
+      }
+    }
+
+    const controller = new AbortController();
+    toursAbortRef.current = controller;
+    const timeoutId = window.setTimeout(() => controller.abort(), 5500);
+
+    setIsLoading(true);
+    setBaseResult(null);
 
     try {
       const response = await fetch('/api/search-tours', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
         body: JSON.stringify({
           region: cleanRegion,
           sector: cleanSector,
           fecha: cleanFecha,
           language,
+          forceRefresh,
         }),
       });
 
-      const data = await response.json();
+      const data = (await response.json()) as SearchToursResponse & { error?: string };
+      if (reqId !== toursRequestIdRef.current) return;
       if (!response.ok) {
         throw new Error(typeof data?.error === 'string' ? data.error : t.errorHeading);
       }
 
-      const typed = data as SearchToursResponse;
-      setBaseResult(typed);
+      if (data.fallback || !Array.isArray(data.tours) || data.tours.length === 0) {
+        setBaseResult(data);
+        setError(data.message || t.errorHeading);
+        return;
+      }
+
+      toursCacheRef.current.set(cacheKey, { data, timestamp: Date.now() });
+      setBaseResult(data);
       setTranslatedCache({
         [language]: {
-          query: typed.query,
-          tours: typed.tours,
+          query: data.query,
+          tours: data.tours,
           news: baseNewsRef.current,
         },
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.errorHeading);
+      if (reqId !== toursRequestIdRef.current) return;
+      setError(
+        err instanceof Error && err.name !== 'AbortError' ? err.message : t.errorHeading
+      );
     } finally {
-      setIsLoading(false);
+      window.clearTimeout(timeoutId);
+      if (reqId === toursRequestIdRef.current) {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -458,7 +515,7 @@ export default function App() {
           translationError={translationError}
           hasSearched={hasSearched}
           t={t}
-          onRetry={() => void runSearch()}
+          onRetry={() => void runSearch(true)}
           onRetryNews={retryNews}
         />
       </div>

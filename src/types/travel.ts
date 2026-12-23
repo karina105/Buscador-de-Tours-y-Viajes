@@ -25,6 +25,11 @@ export interface SearchToursResponse {
   citations: SourceCitation[];
   stage1Text: string;
   stage2Text: string;
+  fallback?: boolean;
+  fallbackReason?: 'rate_limit' | 'timeout' | 'unavailable';
+  message?: string;
+  googleSearchUrl?: string;
+  cached?: boolean;
 }
 
 export interface SectorPreset {
@@ -56,8 +61,21 @@ export interface NewsItem {
   googleSearchUrl: string;
 }
 
+export interface FallbackNewsCard {
+  id: string;
+  meta: string;
+  title: string;
+  summary: string;
+  url: string;
+}
+
 export interface DestinationNewsResponse {
   query: SearchQuery;
   news: NewsItem[];
   citations: SourceCitation[];
+  fallback?: boolean;
+  fallbackReason?: 'rate_limit' | 'timeout' | 'unavailable';
+  message?: string;
+  fallbackCards?: FallbackNewsCard[];
+  cached?: boolean;
 }

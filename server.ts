@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import {
+  buildSimpleDestinationNewsUrl,
   buildTravelGoogleUrl,
   formatStage1Output,
   formatStage2Output,
@@ -13,13 +14,17 @@ import {
   fetchProxiedWikimediaImage,
   fetchRealDestinationPhotos,
 } from './server/destinationPhotos.ts';
-import type { NewsItem, SourceCitation, TourItem } from './src/types/travel.ts';
+import type { FallbackNewsCard, NewsItem, SourceCitation, TourItem } from './src/types/travel.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
+
+const GEMINI_TIMEOUT_MS = 4500;
+const QUIET_FALLBACK_MESSAGE =
+  'Mostrando accesos directos a Google; el resumen en vivo no está disponible por ahora.';
 
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -28,7 +33,11 @@ function getGeminiClient(): GoogleGenAI {
   }
   return new GoogleGenAI({
     apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    httpOptions: {
+      headers: { 'User-Agent': 'aistudio-build' },
+      timeout: GEMINI_TIMEOUT_MS,
+      retryOptions: { attempts: 1 },
+    },
   });
 }
 
@@ -140,7 +149,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
   de: 'alemán (Deutsch)',
 };
 
-async function searchToursWithRetry(
+async function fetchToursOnce(
   ai: GoogleGenAI,
   region: string,
   sector: string,
@@ -186,64 +195,56 @@ Descripción: [Resumen conciso de la experiencia y atracciones principales en 2 
 
 Asegúrate de responder únicamente con Item 1, Item 2 e Item 3 siguiendo la estructura exacta.`;
 
-  let lastError: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      return await ai.interactions.create({
-        model: 'gemini-helium',
-        input: prompt,
-        system_instruction: systemInstruction,
-        tools: [{ type: 'google_search' }],
-        store: false,
-      });
-    } catch (err) {
-      lastError = err;
-      const msg = err instanceof Error ? err.message : String(err);
-      const isTransient =
-        msg.includes('500') || msg.includes('503') || msg.includes('UNAVAILABLE') || msg.includes('fetch failed');
-      if (!isTransient || attempt === 1) throw err;
-      await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
-    }
+  const promise = ai.interactions.create({
+    model: 'gemini-helium',
+    input: prompt,
+    system_instruction: systemInstruction,
+    tools: [{ type: 'google_search' }],
+    store: false,
+  });
+  // Prevent unhandled rejections if our short timeout wins the race
+  promise.catch(() => {});
+  return await withTimeout(promise, GEMINI_HARD_TIMEOUT_MS, 'UPSTREAM_TIMEOUT');
+}
+
+function classifyFallbackReason(err: unknown): 'rate_limit' | 'timeout' | 'unavailable' {
+  const rawMessage = err instanceof Error ? err.message : String(err);
+  if (rawMessage === 'UPSTREAM_TIMEOUT' || rawMessage === 'NEWS_TIMEOUT' || /timeout|abort/i.test(rawMessage)) {
+    return 'timeout';
   }
-  throw lastError;
+  if (rawMessage.includes('RESOURCE_EXHAUSTED') || rawMessage.includes('429')) {
+    return 'rate_limit';
+  }
+  return 'unavailable';
 }
 
 function mapGeminiError(err: unknown): { status: number; message: string } {
   const rawMessage = err instanceof Error ? err.message : String(err);
-  if (rawMessage === 'NEWS_TIMEOUT') {
-    return {
-      status: 504,
-      message: 'Mostrando accesos directos a Google; el resumen en vivo no está disponible por ahora.',
-    };
+  if (rawMessage === 'UPSTREAM_TIMEOUT' || rawMessage === 'NEWS_TIMEOUT') {
+    return { status: 504, message: QUIET_FALLBACK_MESSAGE };
   }
   if (rawMessage === 'MISSING_API_KEY') {
-    return {
-      status: 500,
-      message: 'Mostrando accesos directos a Google; el resumen en vivo no está disponible por ahora.',
-    };
+    return { status: 500, message: QUIET_FALLBACK_MESSAGE };
   }
   if (rawMessage.includes('API_KEY_INVALID') || rawMessage.includes('400')) {
-    return {
-      status: 400,
-      message: 'Mostrando accesos directos a Google; el resumen en vivo no está disponible por ahora.',
-    };
+    return { status: 400, message: QUIET_FALLBACK_MESSAGE };
   }
   if (rawMessage.includes('PERMISSION_DENIED') || rawMessage.includes('403')) {
-    return {
-      status: 403,
-      message: 'Mostrando accesos directos a Google; el resumen en vivo no está disponible por ahora.',
-    };
+    return { status: 403, message: QUIET_FALLBACK_MESSAGE };
   }
   if (rawMessage.includes('RESOURCE_EXHAUSTED') || rawMessage.includes('429')) {
-    return {
-      status: 429,
-      message: 'Mostrando accesos directos a Google; el resumen en vivo no está disponible por ahora.',
-    };
+    return { status: 429, message: QUIET_FALLBACK_MESSAGE };
   }
-  return {
-    status: 502,
-    message: 'Mostrando accesos directos a Google; el resumen en vivo no está disponible por ahora.',
-  };
+  return { status: 502, message: QUIET_FALLBACK_MESSAGE };
+}
+
+interface CachedToursEntry {
+  query: { region: string; sector: string; fecha: string };
+  tours: TourItem[];
+  citations: SourceCitation[];
+  stage1Text: string;
+  stage2Text: string;
+  timestamp: number;
 }
 
 interface CachedNewsEntry {
@@ -253,12 +254,19 @@ interface CachedNewsEntry {
   timestamp: number;
 }
 
+const toursCache = new Map<string, CachedToursEntry>();
 const newsCache = new Map<string, CachedNewsEntry>();
-const MAX_NEWS_CACHE_ITEMS = 60;
-const NEWS_CACHE_TTL_MS = 1000 * 60 * 15; // 15 minutes
-const NEWS_TIMEOUT_MS = 6500;
+const toursInFlight = new Map<string, Promise<CachedToursEntry | null>>();
+const newsInFlight = new Map<string, Promise<CachedNewsEntry | null>>();
 
-function makeNewsCacheKey(region: string, sector: string, fecha: string, language: string): string {
+const MAX_CACHE_ITEMS = 60;
+const CACHE_TTL_MS = 1000 * 60 * 15; // 15 minutes
+const GEMINI_HARD_TIMEOUT_MS = 4800; // Strictly under gateway timeout
+const QUOTA_COOLDOWN_MS = 1000 * 45; // 45s fast-fail cooldown after 429
+
+let quotaCooldownUntil = 0;
+
+function makeQueryCacheKey(region: string, sector: string, fecha: string, language: string): string {
   const norm = (s: string) =>
     s
       .toLowerCase()
@@ -267,6 +275,14 @@ function makeNewsCacheKey(region: string, sector: string, fecha: string, languag
       .replace(/\s+/g, ' ')
       .trim();
   return `${norm(region)}|${norm(sector)}|${norm(fecha)}|${norm(language)}`;
+}
+
+function setBoundedCache<T>(map: Map<string, T>, key: string, value: T) {
+  if (map.size >= MAX_CACHE_ITEMS) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey) map.delete(oldestKey);
+  }
+  map.set(key, value);
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, errorCode: string): Promise<T> {
@@ -283,6 +299,39 @@ function withTimeout<T>(promise: Promise<T>, ms: number, errorCode: string): Pro
       }
     );
   });
+}
+
+function buildFallbackNewsCards(
+  region: string,
+  sector: string,
+  fecha: string,
+  language: string
+): FallbackNewsCard[] {
+  const contextLabel = fecha || sector || region;
+  const cleanSector = sector && sector.toLowerCase() !== 'turismo' ? sector : '';
+  return [
+    {
+      id: 'dest-news',
+      meta: `${region} · Viaje y temporada`,
+      title: `Noticias de viaje en ${region}`,
+      summary: `Novedades filtradas sobre turismo, parques y temporada${fecha ? ` (${fecha})` : ''}.`,
+      url: buildSimpleDestinationNewsUrl({ region, sector, fecha, language }),
+    },
+    {
+      id: 'sector-guide',
+      meta: `${cleanSector || 'Rutas'} · ${region}`,
+      title: `Guías, rutas y parques de ${cleanSector || 'turismo'}`,
+      summary: `Explora senderos, accesos, parques y recomendaciones actualizadas para visitar ${region}.`,
+      url: buildTravelGoogleUrl({ region, sector, fecha, intent: 'guide', language }),
+    },
+    {
+      id: 'compare-ops',
+      meta: `${contextLabel} · Operadores`,
+      title: 'Comparar operadores e itinerarios',
+      summary: `Compara tours, rutas, agencias y rangos de precios estimados para ${region}${fecha ? ` en ${fecha}` : ''}.`,
+      url: buildTravelGoogleUrl({ region, sector, fecha, intent: 'compare', language }),
+    },
+  ];
 }
 
 async function createServer() {
@@ -315,95 +364,162 @@ async function createServer() {
       return;
     }
 
-    try {
-      const ai = getGeminiClient();
-      const interaction = await searchToursWithRetry(ai, region, sector, fecha, language);
+    const forceRefresh = req.body?.forceRefresh === true;
+    const cacheKey = makeQueryCacheKey(region, sector, fecha, language);
+    const compareGoogleUrl = buildTravelGoogleUrl({
+      region,
+      sector,
+      fecha,
+      intent: 'compare',
+      language,
+    });
 
-      // Extract grounded web citations from model_output annotations
-      const citationsMap = new Map<string, SourceCitation>();
-      for (const step of interaction.steps ?? []) {
-        if (step.type === 'model_output') {
-          for (const block of step.content ?? []) {
-            if (block.type === 'text') {
-              for (const ann of block.annotations ?? []) {
-                if (ann.type === 'url_citation' && ann.url) {
-                  const safeUrl = sanitizeHttpUrl(ann.url);
-                  if (safeUrl && !citationsMap.has(safeUrl)) {
-                    citationsMap.set(safeUrl, {
-                      url: safeUrl,
-                      title: ann.title?.trim() || undefined,
-                    });
+    const sendToursFallback = (reason: 'rate_limit' | 'timeout' | 'unavailable') => {
+      res.status(200).json({
+        query: { region, sector, fecha },
+        tours: [],
+        citations: [],
+        stage1Text: '',
+        stage2Text: '',
+        fallback: true,
+        fallbackReason: reason,
+        message: QUIET_FALLBACK_MESSAGE,
+        googleSearchUrl: compareGoogleUrl,
+      });
+    };
+
+    if (!forceRefresh) {
+      const cached = toursCache.get(cacheKey);
+      if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS && cached.tours.length > 0) {
+        res.json({
+          query: cached.query,
+          tours: cached.tours,
+          citations: cached.citations,
+          stage1Text: cached.stage1Text,
+          stage2Text: cached.stage2Text,
+          cached: true,
+        });
+        return;
+      }
+
+      if (Date.now() < quotaCooldownUntil) {
+        sendToursFallback('rate_limit');
+        return;
+      }
+    }
+
+    try {
+      let pending = !forceRefresh ? toursInFlight.get(cacheKey) : undefined;
+      if (!pending) {
+        pending = (async (): Promise<CachedToursEntry | null> => {
+          const ai = getGeminiClient();
+          const interaction = await fetchToursOnce(ai, region, sector, fecha, language);
+
+          const citationsMap = new Map<string, SourceCitation>();
+          for (const step of interaction.steps ?? []) {
+            if (step.type === 'model_output') {
+              for (const block of step.content ?? []) {
+                if (block.type === 'text') {
+                  for (const ann of block.annotations ?? []) {
+                    if (ann.type === 'url_citation' && ann.url) {
+                      const safeUrl = sanitizeHttpUrl(ann.url);
+                      if (safeUrl && !citationsMap.has(safeUrl)) {
+                        citationsMap.set(safeUrl, {
+                          url: safeUrl,
+                          title: ann.title?.trim() || undefined,
+                        });
+                      }
+                    }
                   }
                 }
               }
             }
           }
-        }
-      }
-      const citations = Array.from(citationsMap.values());
+          const citations = Array.from(citationsMap.values());
 
-      // Combine all model_output text safely
-      let fullText = interaction.output_text?.trim() ?? '';
-      if (!fullText) {
-        const chunks: string[] = [];
-        for (const step of interaction.steps ?? []) {
-          if (step.type === 'model_output') {
-            for (const block of step.content ?? []) {
-              if (block.type === 'text' && block.text) {
-                chunks.push(block.text);
+          let fullText = interaction.output_text?.trim() ?? '';
+          if (!fullText) {
+            const chunks: string[] = [];
+            for (const step of interaction.steps ?? []) {
+              if (step.type === 'model_output') {
+                for (const block of step.content ?? []) {
+                  if (block.type === 'text' && block.text) {
+                    chunks.push(block.text);
+                  }
+                }
               }
             }
+            fullText = chunks.join('\n').trim();
           }
-        }
-        fullText = chunks.join('\n').trim();
+
+          const parsedItems = parseStage1Text(fullText);
+          if (parsedItems.length === 0) return null;
+
+          const tours: TourItem[] = parsedItems.map((item, idx) => {
+            const num = idx + 1;
+            const verifiedUrl =
+              verifyGroundedUrl(item.url, citations) ??
+              (citations[idx]?.url ? citations[idx].url : null);
+
+            return {
+              index: num,
+              label: `${String(num).padStart(2, '0')} / ${String(parsedItems.length).padStart(2, '0')}`,
+              tour: item.tour,
+              precio: item.precio,
+              descripcion: item.descripcion,
+              sourceUrl: verifiedUrl,
+              googleSearchUrl: buildTravelGoogleUrl({
+                region,
+                sector,
+                fecha,
+                queryText: item.tour,
+                intent: 'tour',
+                language,
+              }),
+            };
+          });
+
+          const entry: CachedToursEntry = {
+            query: { region, sector, fecha },
+            tours,
+            citations,
+            stage1Text: formatStage1Output(tours),
+            stage2Text: formatStage2Output(tours),
+            timestamp: Date.now(),
+          };
+          setBoundedCache(toursCache, cacheKey, entry);
+          return entry;
+        })();
+
+        toursInFlight.set(cacheKey, pending);
+        pending
+          .finally(() => {
+            if (toursInFlight.get(cacheKey) === pending) {
+              toursInFlight.delete(cacheKey);
+            }
+          })
+          .catch(() => {});
       }
 
-      const parsedItems = parseStage1Text(fullText);
-      if (parsedItems.length === 0) {
-        res.status(502).json({
-          error:
-            'La búsqueda no devolvió resultados estructurados para esta combinación. Prueba con una región o sector más específico.',
-        });
+      const entry = await pending;
+      if (!entry) {
+        sendToursFallback('unavailable');
         return;
       }
 
-      const tours: TourItem[] = parsedItems.map((item, idx) => {
-        const num = idx + 1;
-        const verifiedUrl =
-          verifyGroundedUrl(item.url, citations) ??
-          (citations[idx]?.url ? citations[idx].url : null);
-
-        return {
-          index: num,
-          label: `${String(num).padStart(2, '0')} / ${String(parsedItems.length).padStart(2, '0')}`,
-          tour: item.tour,
-          precio: item.precio,
-          descripcion: item.descripcion,
-          sourceUrl: verifiedUrl,
-          googleSearchUrl: buildTravelGoogleUrl({
-            region,
-            sector,
-            fecha,
-            queryText: item.tour,
-            intent: 'tour',
-            language,
-          }),
-        };
-      });
-
-      const stage1Text = formatStage1Output(tours);
-      const stage2Text = formatStage2Output(tours);
-
       res.json({
-        query: { region, sector, fecha },
-        tours,
-        citations,
-        stage1Text,
-        stage2Text,
+        query: entry.query,
+        tours: entry.tours,
+        citations: entry.citations,
+        stage1Text: entry.stage1Text,
+        stage2Text: entry.stage2Text,
       });
     } catch (err) {
-      const mapped = mapGeminiError(err);
-      res.status(mapped.status).json({ error: mapped.message });
+      const reason = classifyFallbackReason(err);
+      if (reason === 'rate_limit') {
+        quotaCooldownUntil = Date.now() + QUOTA_COOLDOWN_MS;
+      }
+      sendToursFallback(reason);
     }
   });
 
@@ -604,10 +720,23 @@ async function createServer() {
     }
 
     const forceRefresh = req.body?.forceRefresh === true;
-    const cacheKey = makeNewsCacheKey(region, sector, fecha, language);
+    const cacheKey = makeQueryCacheKey(region, sector, fecha, language);
+
+    const sendNewsFallback = (reason: 'rate_limit' | 'timeout' | 'unavailable') => {
+      res.status(200).json({
+        query: { region, sector, fecha },
+        news: [],
+        citations: [],
+        fallback: true,
+        fallbackReason: reason,
+        message: QUIET_FALLBACK_MESSAGE,
+        fallbackCards: buildFallbackNewsCards(region, sector, fecha, language),
+      });
+    };
+
     if (!forceRefresh) {
       const cached = newsCache.get(cacheKey);
-      if (cached && Date.now() - cached.timestamp < NEWS_CACHE_TTL_MS && cached.news.length > 0) {
+      if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS && cached.news.length > 0) {
         res.json({
           query: cached.query,
           news: cached.news,
@@ -616,13 +745,21 @@ async function createServer() {
         });
         return;
       }
+
+      if (Date.now() < quotaCooldownUntil) {
+        sendNewsFallback('rate_limit');
+        return;
+      }
     }
 
     try {
-      const ai = getGeminiClient();
-      const interactionPromise = ai.interactions.create({
-        model: 'gemini-helium',
-        system_instruction: `Eres un editor de noticias de viajes y turismo con búsqueda en tiempo real.
+      let pending = !forceRefresh ? newsInFlight.get(cacheKey) : undefined;
+      if (!pending) {
+        pending = (async (): Promise<CachedNewsEntry | null> => {
+          const ai = getGeminiClient();
+          const interactionPromise = ai.interactions.create({
+            model: 'gemini-helium',
+            system_instruction: `Eres un editor de noticias de viajes y turismo con búsqueda en tiempo real.
 Encuentra EXACTAMENTE 3 noticias, novedades o actualizaciones reales y recientes sobre destinos turísticos, aperturas, eventos, temporadas o recomendaciones de tours en la región y sector indicados.
 
 Reglas estrictas:
@@ -653,122 +790,144 @@ Título: [Titular conciso en ${targetLanguage}]
 Fecha: [Fecha aproximada o mes/año de la noticia]
 Fuente: [Nombre del medio o portal]
 Resumen: [Resumen informativo en 1 a 2 oraciones en ${targetLanguage}]`,
-        input: `Busca 3 noticias recientes de turismo, destinos o tours para:
+            input: `Busca 3 noticias recientes de turismo, destinos o tours para:
 * Región / País: ${region}
 * Sector: ${sector}
 * Fecha / Temporada de interés: ${fecha}
 * Idioma de respuesta: ${targetLanguage}`,
-        tools: [{ type: 'google_search' }],
-        store: false,
-      });
-      // Prevent unhandled rejections if the short timeout wins the race
-      interactionPromise.catch(() => {});
-      const interaction = await withTimeout(interactionPromise, NEWS_TIMEOUT_MS, 'NEWS_TIMEOUT');
+            tools: [{ type: 'google_search' }],
+            store: false,
+          });
+          // Prevent unhandled rejections if the short timeout wins the race
+          interactionPromise.catch(() => {});
+          const interaction = await withTimeout(
+            interactionPromise,
+            GEMINI_HARD_TIMEOUT_MS,
+            'UPSTREAM_TIMEOUT'
+          );
 
-      const citationsMap = new Map<string, SourceCitation>();
-      for (const step of interaction.steps ?? []) {
-        if (step.type === 'model_output') {
-          for (const block of step.content ?? []) {
-            if (block.type === 'text') {
-              for (const ann of block.annotations ?? []) {
-                if (ann.type === 'url_citation' && ann.url) {
-                  const safeUrl = sanitizeHttpUrl(ann.url);
-                  if (safeUrl && !citationsMap.has(safeUrl)) {
-                    citationsMap.set(safeUrl, {
-                      url: safeUrl,
-                      title: ann.title?.trim() || undefined,
-                    });
+          const citationsMap = new Map<string, SourceCitation>();
+          for (const step of interaction.steps ?? []) {
+            if (step.type === 'model_output') {
+              for (const block of step.content ?? []) {
+                if (block.type === 'text') {
+                  for (const ann of block.annotations ?? []) {
+                    if (ann.type === 'url_citation' && ann.url) {
+                      const safeUrl = sanitizeHttpUrl(ann.url);
+                      if (safeUrl && !citationsMap.has(safeUrl)) {
+                        citationsMap.set(safeUrl, {
+                          url: safeUrl,
+                          title: ann.title?.trim() || undefined,
+                        });
+                      }
+                    }
                   }
                 }
               }
             }
           }
-        }
-      }
-      const citations = Array.from(citationsMap.values());
+          const citations = Array.from(citationsMap.values());
 
-      let fullText = interaction.output_text?.trim() ?? '';
-      if (!fullText) {
-        const chunks: string[] = [];
-        for (const step of interaction.steps ?? []) {
-          if (step.type === 'model_output') {
-            for (const block of step.content ?? []) {
-              if (block.type === 'text' && block.text) chunks.push(block.text);
+          let fullText = interaction.output_text?.trim() ?? '';
+          if (!fullText) {
+            const chunks: string[] = [];
+            for (const step of interaction.steps ?? []) {
+              if (step.type === 'model_output') {
+                for (const block of step.content ?? []) {
+                  if (block.type === 'text' && block.text) chunks.push(block.text);
+                }
+              }
+            }
+            fullText = chunks.join('\n').trim();
+          }
+
+          const newsItems: NewsItem[] = [];
+          const blockRegex =
+            /(?:\*{0,2}Noticia\s*(\d+)\*{0,2})\s*\n([\s\S]*?)(?=(?:\n\s*\*{0,2}Noticia\s*\d+\*{0,2}\s*\n)|$)/gi;
+          let match: RegExpExecArray | null;
+          while ((match = blockRegex.exec(fullText)) !== null) {
+            const body = match[2] || '';
+            const extract = (labels: string[]): string => {
+              const rx = new RegExp(
+                `(?:^|\\n)\\s*(?:[-*]\\s*)?\\*{0,2}(?:${labels.join('|')})\\*{0,2}\\s*:\\s*([\\s\\S]*?)(?=(?:\\n\\s*(?:[-*]\\s*)?\\*{0,2}(?:URL|T[ií]tulo|Fecha|Fuente|Resumen)\\*{0,2}\\s*:)|$)`,
+                'i'
+              );
+              const m = body.match(rx);
+              return m ? m[1].replace(/\*\*/g, '').replace(/\s+/g, ' ').trim() : '';
+            };
+
+            const titulo = extract(['T[ií]tulo', 'Titular']);
+            const fechaPub = extract(['Fecha', 'Date']);
+            const fuente = extract(['Fuente', 'Medio', 'Source']);
+            const resumen = extract(['Resumen', 'Descripci[oó]n']);
+
+            if (titulo) {
+              const idx = newsItems.length;
+              newsItems.push({
+                index: idx + 1,
+                label: `${String(idx + 1).padStart(2, '0')} / 03`,
+                titulo,
+                fecha: fechaPub || fecha,
+                resumen: resumen || titulo,
+                fuente: fuente || 'Google News',
+                sourceUrl: null,
+                googleSearchUrl: buildTravelGoogleUrl({
+                  region,
+                  sector,
+                  fecha,
+                  queryText: titulo,
+                  intent: 'news',
+                  language,
+                }),
+              });
             }
           }
-        }
-        fullText = chunks.join('\n').trim();
-      }
 
-      const newsItems: NewsItem[] = [];
-      const blockRegex =
-        /(?:\*{0,2}Noticia\s*(\d+)\*{0,2})\s*\n([\s\S]*?)(?=(?:\n\s*\*{0,2}Noticia\s*\d+\*{0,2}\s*\n)|$)/gi;
-      let match: RegExpExecArray | null;
-      while ((match = blockRegex.exec(fullText)) !== null) {
-        const body = match[2] || '';
-        const extract = (labels: string[]): string => {
-          const rx = new RegExp(
-            `(?:^|\\n)\\s*(?:[-*]\\s*)?\\*{0,2}(?:${labels.join('|')})\\*{0,2}\\s*:\\s*([\\s\\S]*?)(?=(?:\\n\\s*(?:[-*]\\s*)?\\*{0,2}(?:URL|T[ií]tulo|Fecha|Fuente|Resumen)\\*{0,2}\\s*:)|$)`,
-            'i'
-          );
-          const m = body.match(rx);
-          return m ? m[1].replace(/\*\*/g, '').replace(/\s+/g, ' ').trim() : '';
-        };
-
-        const titulo = extract(['T[ií]tulo', 'Titular']);
-        const fechaPub = extract(['Fecha', 'Date']);
-        const fuente = extract(['Fuente', 'Medio', 'Source']);
-        const resumen = extract(['Resumen', 'Descripci[oó]n']);
-
-        if (titulo) {
-          const idx = newsItems.length;
-          newsItems.push({
+          const finalNews = newsItems.slice(0, 3).map((item, idx, arr) => ({
+            ...item,
             index: idx + 1,
-            label: `${String(idx + 1).padStart(2, '0')} / 03`,
-            titulo,
-            fecha: fechaPub || fecha,
-            resumen: resumen || titulo,
-            fuente: fuente || 'Google News',
-            sourceUrl: null,
-            googleSearchUrl: buildTravelGoogleUrl({
-              region,
-              sector,
-              fecha,
-              queryText: titulo,
-              intent: 'news',
-              language,
-            }),
-          });
-        }
+            label: `${String(idx + 1).padStart(2, '0')} / ${String(arr.length).padStart(2, '0')}`,
+          }));
+
+          if (finalNews.length === 0) return null;
+
+          const entry: CachedNewsEntry = {
+            query: { region, sector, fecha },
+            news: finalNews,
+            citations,
+            timestamp: Date.now(),
+          };
+          setBoundedCache(newsCache, cacheKey, entry);
+          return entry;
+        })();
+
+        newsInFlight.set(cacheKey, pending);
+        pending
+          .finally(() => {
+            if (newsInFlight.get(cacheKey) === pending) {
+              newsInFlight.delete(cacheKey);
+            }
+          })
+          .catch(() => {});
       }
 
-      const finalNews = newsItems.slice(0, 3).map((item, idx, arr) => ({
-        ...item,
-        index: idx + 1,
-        label: `${String(idx + 1).padStart(2, '0')} / ${String(arr.length).padStart(2, '0')}`,
-      }));
-
-      if (finalNews.length > 0) {
-        if (newsCache.size >= MAX_NEWS_CACHE_ITEMS) {
-          const oldestKey = newsCache.keys().next().value;
-          if (oldestKey) newsCache.delete(oldestKey);
-        }
-        newsCache.set(cacheKey, {
-          query: { region, sector, fecha },
-          news: finalNews,
-          citations,
-          timestamp: Date.now(),
-        });
+      const entry = await pending;
+      if (!entry) {
+        sendNewsFallback('unavailable');
+        return;
       }
 
       res.json({
-        query: { region, sector, fecha },
-        news: finalNews,
-        citations,
+        query: entry.query,
+        news: entry.news,
+        citations: entry.citations,
       });
     } catch (err) {
-      const mapped = mapGeminiError(err);
-      res.status(mapped.status).json({ error: mapped.message });
+      const reason = classifyFallbackReason(err);
+      if (reason === 'rate_limit') {
+        quotaCooldownUntil = Date.now() + QUOTA_COOLDOWN_MS;
+      }
+      sendNewsFallback(reason);
     }
   });
 
